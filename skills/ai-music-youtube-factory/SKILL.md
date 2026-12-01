@@ -20,10 +20,12 @@ group: "Sản Xuất Nhạc & Video AI"
 | **Quy trình sản xuất A–Z** | `../../references/01_QUY_TRINH_SAN_XUAT_NHAC_AI_A_Z.md` | 5 giai đoạn từ nghiên cứu ngách, viết lời, Suno v6, edit 1080p đến phát hành đa nền tảng |
 | **Cẩm nang Pháp lý Suno 5 Lớp** | `../../references/02_PHAP_LY_BAN_QUYEN_SUNO_5_LOP.md` | ToS Suno thương mại, 5 lớp bằng chứng bản quyền, chống tự đánh Content ID, kịch bản kháng cáo YPP |
 | **Hướng dẫn tạo Team Subagent** | `../../references/03_HUONG_DAN_TAO_TEAM_ANTIGRAVITY_SUBAGENT.md` | Cách cài đặt, cấu hình và điều phối 4 Subagents độc lập trên Antigravity |
+| **Chống Bịa Đặt & iFixAi Audit** | `../../references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md` | 5 Chốt Chặn chống ảo giác + Kiểm toán độc lập 5 trụ cột iFixAi (Apache 2.0) |
 | **Tool Điều Khiển Suno v6** | `../../scripts/suno_vocal_batch.py` | Tự tạo Workspace, nhập lời Lexical editor, tải WAV gốc, kéo Aligned Lyrics & lưu 5 lớp bản quyền |
 | **Tool Edit Video 1080p GPU** | `../../scripts/render_music_video.py` | Ghép nhạc `-14 LUFS`, hạt bụi nắng `colorkey`, sóng nhạc FFT, Tracklist, phụ đề ASS & encode GPU/CPU |
 | **Tool Tạo Thumbnail** | `../../scripts/build_thumbnail.py` | Xuất ảnh bìa YouTube `1280×720` độ tương phản cao, 0 đè nhân vật |
-| **Tool Kiểm Toán QA** | `../../scripts/qa_verify_release.py` | Chạy `ffprobe`, `volumedetect`, trích 5 frame PNG kiểm tra mắt thật & kiểm chứng 5 lớp bản quyền |
+| **Tool Hồ Sơ Con Người** | `../../scripts/init_human_proof.py` | Tạo khung `HUMAN_CREATIVE_PROOF.md` lưu dấu ấn sáng tạo & kiểm duyệt thật của chủ kênh |
+| **Tool Kiểm Toán iFixAi QA** | `../../scripts/qa_verify_release.py` | Chạy `ffprobe`, `volumedetect`, trích 5 frame PNG, check 5 lớp bản quyền & tự chấm Scorecard iFixAi A–F |
 | **Cầu Trình Duyệt Chrome** | `../../tools/browser-bridge/` | Chrome Extension + Local WebSocket/HTTP Bridge (`:8765/:8766`) điều khiển Suno trực tiếp |
 
 ---

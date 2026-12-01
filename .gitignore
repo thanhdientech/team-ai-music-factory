@@ -21,6 +21,7 @@ Invoice-*.pdf
 Receipt-*.pdf
 suno_copyright_evidence/
 SUNO_PREMIER_COPYRIGHT_PROOF.json
+HUMAN_CREATIVE_PROOF*.md
 
 # Generated media outputs
 output/

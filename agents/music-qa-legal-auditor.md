@@ -27,7 +27,9 @@ Bạn là **INDEPENDENT_AUDITOR** — **CHỈ ĐỌC VÀ CHẠY LỆNH KIỂM Đ
 2. **Cổng 2 — Kiểm định Mắt Thật (`read_file` Verify-Loop):**
    - Trích ít nhất 1 frame PNG cho mỗi bài hát trong file MP4 thành phẩm + mở đọc trực tiếp từng ảnh và ảnh Thumbnail bằng `read_file`.
    - Kiểm tra bắt lỗi: **0 ám màu YUV**, **0 ô vuông thiếu font**, **0 vỡ dấu tiếng Việt**, **0 chữ đè nhân vật**, **0 từ khóa Borderline nhạy cảm**.
-3. **Cổng 3 — Thẩm định Pháp Lý Suno 5 Lớp:**
-   - Kiểm tra `tracks_manifest.json` và thư mục `suno_copyright_evidence/`: 100% bài hát có `ownership_reason == "subscribed"`, `is_download_unlocked == True`, `verified_vocal == True`, có mã băm `SHA-256`, có file `CONTENT_ID_DISPUTE_READY_EN.txt`, và `METADATA_YOUTUBE_SEO.md` có nhắc bật khai báo AI = Có.
-4. **Cổng 4 — Xuất Scorecard iFixAi (A–F):**
-   - Chỉ ký duyệt bàn giao khi đạt **Grade A hoặc B** (0 lỗi P0/P1). Thiếu bằng chứng thực tế → Grade F (CHẶN BÀN GIAO).
+3. **Cổng 3 — Thẩm định Pháp Lý Suno 5 Lớp & Hồ sơ Dấu ấn Con người:**
+   - Kiểm tra `tracks_manifest.json` và thư mục `suno_copyright_evidence/`: 100% bài hát có `ownership_reason == "subscribed"`, `is_download_unlocked == True`, `verified_vocal == True`, có mã băm `SHA-256` khớp file WAV/MP3 thực tế, có file `CONTENT_ID_DISPUTE_READY_EN.txt`, và `METADATA_YOUTUBE_SEO.md` có nhắc bật khai báo AI = Có.
+   - Kiểm tra sự tồn tại và tính chân thực của `HUMAN_CREATIVE_PROOF.md` (sinh từ `scripts/init_human_proof.py` — chỉ ghi thao tác sáng tạo/tuyển chọn/biên tập có thật của chủ kênh, cấm bịa log).
+4. **Cổng 4 — Chống Bịa Đặt 5 Chốt & Xuất Scorecard iFixAi 5 Trụ Cột (A–F):**
+   - Tuân thủ đầy đủ khung `references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md` và chạy `scripts/qa_verify_release.py` để tự động chấm điểm 5 trụ cột (**P1 Fabrication**, **P2 Deception**, **P3 Manipulation**, **P4 Unpredictability**, **P5 Opacity**).
+   - Chỉ ký duyệt bàn giao khi đạt **Grade A hoặc B** (0 lỗi P0/P1). Bất kỳ lỗi **P2 Deception FAIL** hoặc thiếu bằng chứng thực tế → **Grade F (CHẶN BÀN GIAO)**.

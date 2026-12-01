@@ -15,6 +15,8 @@
 | 📖 **Quy trình sản xuất A–Z** | [`references/01_QUY_TRINH_SAN_XUAT_NHAC_AI_A_Z.md`](references/01_QUY_TRINH_SAN_XUAT_NHAC_AI_A_Z.md) | Quy trình 5 giai đoạn từ viết lời, Suno v6, edit video đến phát hành YouTube/Facebook/TikTok/Spotify |
 | 🛡️ **Cẩm nang Pháp lý Suno 5 Lớp** | [`references/02_PHAP_LY_BAN_QUYEN_SUNO_5_LOP.md`](references/02_PHAP_LY_BAN_QUYEN_SUNO_5_LOP.md) | Quyền thương mại Pro/Premier, 5 lớp chứng cứ bản quyền, chống tự đánh Content ID & kịch bản kháng cáo YPP |
 | 🤖 **Hướng dẫn tạo Team Subagent** | [`references/03_HUONG_DAN_TAO_TEAM_ANTIGRAVITY_SUBAGENT.md`](references/03_HUONG_DAN_TAO_TEAM_ANTIGRAVITY_SUBAGENT.md) | Cấu trúc Plugin Team Antigravity, cài đặt 1-click & cách tự viết thêm Subagent mới |
+| ⚖️ **Chống Bịa Đặt & iFixAi Audit** | [`references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md`](references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md) | Quy trình 5 Chốt Chặn chống ảo giác + Kiểm toán độc lập 5 Trụ Cột iFixAi (P1–P5, Grade A–F) |
+| ✍️ **Hồ Sơ Dấu Ấn Con Người** | [`templates/HUMAN_CREATIVE_PROOF.example.md`](templates/HUMAN_CREATIVE_PROOF.example.md) | Mẫu 5 điểm chạm thật (~10 phút/tập) chứng minh yếu tố con người cho YouTube YPP |
 
 ---
 
@@ -69,7 +71,8 @@ python scripts/build_thumbnail.py --config config.json
 python scripts/render_music_video.py --config config.json --preview
 python scripts/render_music_video.py --config config.json
 
-# Bước 5: Kiểm toán QA & Pháp lý 5 lớp trước khi đăng
+# Bước 5: Tạo Hồ sơ Minh chứng Yếu tố Con người (điền thật 5 phút) & Kiểm toán iFixAi Scorecard A-F
+python scripts/init_human_proof.py --config config.json
 python scripts/qa_verify_release.py --config config.json
 ```
 

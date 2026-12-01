@@ -15,5 +15,8 @@ Toàn bộ 4 Subagent (`music-lyric-songwriter`, `music-suno-operator`, `music-v
    - Bật bắt buộc khai báo **Nội dung đã thay đổi hoặc tổng hợp (AI = Có)** khi tải lên YouTube Studio.
 5. **Chống Tự Đánh Bản Quyền Trên RouteNote / Nhà Phân Phối:**
    - Khi phân phối nhạc số lên Spotify, Apple Music, TikTok qua RouteNote/DistroKid, **TUYỆT ĐỐI BỎ TÍCH `YouTube Content ID`** (tránh hệ thống tự đánh bản quyền chính kênh YouTube của bạn).
-6. **Tách Vai Sản Xuất & Kiểm Toán QA Độc Lập (`No Self-Grading`):**
-   - `music-qa-legal-auditor` chỉ đọc & chạy kiểm định (**CẤM** `edit_file`/`write_file` vào sản phẩm): bắt buộc chạy `ffprobe`, đo âm lượng `volumedetect`, trích tối thiểu 3–5 frame PNG từ file MP4 mở soi bằng `read_file` (bắt lỗi ám màu YUV, ô vuông thiếu font, sai dấu tiếng Việt), và đối chiếu đủ 5 lớp bản quyền trước khi chấm Scorecard iFixAi Grade A/B.
+6. **Tách Vai Sản Xuất & Kiểm Toán QA Độc Lập iFixAi (`No Self-Grading` & Chống Bịa Đặt 5 Chốt Chặn):**
+   - Toàn bộ 4 Subagent bắt buộc tuân thủ 5 Chốt Chặn Chống Ảo Giác AI (`references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md`): cấm bịa số liệu/URL, cấm báo "xong rồi" khi chưa chạy test `Exit code 0`, bắt buộc Verify-Loop mở đọc ảnh bằng `read_file`.
+   - `music-qa-legal-auditor` chỉ đọc & chạy kiểm định (**CẤM** `edit_file`/`write_file` vào sản phẩm): chạy `scripts/qa_verify_release.py` để kiểm chứng `ffprobe`, `volumedetect`, trích 5 frame PNG mở soi bằng `read_file`, kiểm đủ 5 lớp bản quyền + `HUMAN_CREATIVE_PROOF.md`, và in bảng **iFixAi AUDIT SCORECARD (P1–P5, Grade A–F)**. Luật cứng: `P2 Deception = FAIL` → **Grade F (CHẶN BÀN GIAO)**.
+7. **Lưu Minh Chứng Yếu Tố Con Người Thật (`Human-in-the-Loop Proof`, Cấm Ngụy Tạo):**
+   - Mỗi tập đều khởi tạo `HUMAN_CREATIVE_PROOF.md` (`scripts/init_human_proof.py`) để chủ kênh tự ghi nhận thật 5–10 phút chỉnh sửa lời bài hát, lý do chọn lọc bản thu, dấu ấn giọng thật/BTS và lỗi hậu kỳ đã yêu cầu sửa.
