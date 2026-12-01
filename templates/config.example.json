@@ -1,0 +1,44 @@
+{
+  "channel": {
+    "name": "TenKenhCuaBan",
+    "handle": "@TenKenhCuaBan",
+    "tagline": "Indie Chill • Nhạc Chữa Lành",
+    "episode_code": "Ep01_NgayMaiSeDiuDangHon",
+    "episode_badge": "PLAYLIST 5 BÀI CHỮA LÀNH • TẬP 01"
+  },
+  "suno": {
+    "bridge_url": "http://127.0.0.1:8766",
+    "browser_profile_key": "YOUR_CHROME_PROFILE_NAME",
+    "workspace_name": "TenKenhCuaBan",
+    "account_email": "your_suno_email@example.com",
+    "account_handle": "your_suno_handle",
+    "plan_name": "Suno Pro / Premier (Paid Subscription)",
+    "invoice_number": "YOUR_STRIPE_INVOICE_ID",
+    "receipt_number": "YOUR_STRIPE_RECEIPT_ID",
+    "invoice_pdf_path": "legal/Invoice-YOUR-ID.pdf",
+    "receipt_pdf_path": "legal/Receipt-YOUR-ID.pdf",
+    "audio_format": "wav"
+  },
+  "paths": {
+    "episode_dir": "./output/Ep01_Demo",
+    "avatar_logo": "./assets/Avatar_Logo_800x800.png",
+    "watermark_logo": "./assets/Watermark_150x150.png",
+    "thumbnail_bg": "./assets/thumbnail_ep01_bg.png",
+    "copyright_vault_dir": "./legal/suno_copyright_vault"
+  },
+  "thumbnail": {
+    "badge": "PLAYLIST 5 BÀI CHỮA LÀNH",
+    "line1": "NGÀY MAI",
+    "line2": "SẼ DỊU DÀNG",
+    "line3": "HƠN...",
+    "subtitle": "Indie Acoustic • Nhẹ Lòng & Bình An"
+  },
+  "video": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "crossfade_sec": 2.0,
+    "target_lufs": -14.0,
+    "encoder": "auto"
+  }
+}

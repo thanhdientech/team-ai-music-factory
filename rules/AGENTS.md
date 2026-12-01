@@ -1,0 +1,19 @@
+# Luật Vận Hành Team `team-ai-music-factory` — Kênh Nhạc AI YouTube & Facebook Chuẩn Pháp Lý
+
+Toàn bộ 4 Subagent (`music-lyric-songwriter`, `music-suno-operator`, `music-video-producer`, `music-qa-legal-auditor`) bắt buộc tuân thủ 6 thiết luật sau:
+
+1. **Bắt Buộc Gói Suno Trả Phí Chính Chủ (`Zero Free-Tier / Zero Relay`):**
+   - Chỉ tạo nhạc trên tài khoản **Suno Pro hoặc Premier** đứng tên chủ kênh (gói Free không có quyền thương mại và không hồi tố khi nâng cấp).
+   - Cấm dùng dịch vụ render Suno qua bên thứ 3 (relay/unofficial API) vì không có chứng từ sở hữu hợp pháp khi kháng cáo Content ID hoặc duyệt YPP.
+2. **Cách Ly 1 Kênh = 1 Suno Workspace & Lưu Đủ 5 Lớp Chứng Cứ Bản Quyền:**
+   - Mọi bài hát phải tạo trong đúng Workspace mang tên kênh (`https://suno.com/create?wid=<workspace_id>`) và đặt tên theo chuẩn `<Channel>_Ep<XX>_V<YY>_<TenBai>`.
+   - Mọi file tải về phải đi kèm đủ **5 lớp bằng chứng**: (1) Hóa đơn & Biên lai thanh toán Suno, (2) JSON metadata gốc có `ownership_reason = "subscribed"`, (3) Mã băm `SHA-256` + `ffprobe` của file WAV/MP3 gốc, (4) Ảnh chụp/URL trang bài hát chính chủ, (5) Thư kháng cáo Content ID tiếng Anh điền sẵn.
+3. **Bảo Vệ Bản Quyền Bằng Ca Từ Tự Sáng Tác (`Human Authorship Lock`):**
+   - Nhạc thuần AI không lời khó bảo hộ bản quyền; luôn sáng tác lời bài hát có dấu ấn con người, lưu file `LYRICS.txt` có dấu thời gian trong hồ sơ sáng tạo và kiểm tra `make_instrumental == False` trước khi tải.
+4. **Chống Lỗi Ảnh Tĩnh & Inauthentic Content (YouTube YPP):**
+   - Tuyệt đối không dùng ảnh tĩnh 100% kéo dài suốt video. Bắt buộc kết hợp lớp phủ chuyển động liên tục (hạt bụi nắng / đom đóm), sóng nhạc Audio Visualizer FFT thật, thanh tiến trình động, chuyển cảnh dissolve giữa các bài và phụ đề lời hát đồng bộ chuẩn.
+   - Bật bắt buộc khai báo **Nội dung đã thay đổi hoặc tổng hợp (AI = Có)** khi tải lên YouTube Studio.
+5. **Chống Tự Đánh Bản Quyền Trên RouteNote / Nhà Phân Phối:**
+   - Khi phân phối nhạc số lên Spotify, Apple Music, TikTok qua RouteNote/DistroKid, **TUYỆT ĐỐI BỎ TÍCH `YouTube Content ID`** (tránh hệ thống tự đánh bản quyền chính kênh YouTube của bạn).
+6. **Tách Vai Sản Xuất & Kiểm Toán QA Độc Lập (`No Self-Grading`):**
+   - `music-qa-legal-auditor` chỉ đọc & chạy kiểm định (**CẤM** `edit_file`/`write_file` vào sản phẩm): bắt buộc chạy `ffprobe`, đo âm lượng `volumedetect`, trích tối thiểu 3–5 frame PNG từ file MP4 mở soi bằng `read_file` (bắt lỗi ám màu YUV, ô vuông thiếu font, sai dấu tiếng Việt), và đối chiếu đủ 5 lớp bản quyền trước khi chấm Scorecard iFixAi Grade A/B.

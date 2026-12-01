@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# User secrets, credentials & personal Suno/Channel data (NEVER commit!)
+config.json
+songs.json
+*.env
+.env*
+*api*key*
+*.pem
+*.crx
+profile_map.json
+
+# Legal invoices & personal copyright evidence
+legal/
+Invoice-*.pdf
+Receipt-*.pdf
+suno_copyright_evidence/
+SUNO_PREMIER_COPYRIGHT_PROOF.json
+
+# Generated media outputs
+output/
+FINAL/
+QA_FRAMES/
+_render_tmp/
+*.wav
+*.mp3
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,20 @@
+[
+  {
+    "index": 1,
+    "display_title": "Ngày Mai Sẽ Dịu Dàng Hơn",
+    "slug": "NgayMaiSeDiuDangHon",
+    "mood_tag": "Ấm áp • Tự an ủi",
+    "scene_image": "./assets/scene_01.png",
+    "styles": "Vietnamese indie pop acoustic, soft warm emotional female vocal singing in Vietnamese, gentle acoustic guitar strumming, warm soft piano, lo-fi chill texture, healing comforting vibes, 85 BPM",
+    "lyrics": "[Verse 1]\nNgoài kia trời đã tối dần\nEm ngồi đây lặng nghe bước chân mình\nMột ngày dài qua đi\nMang theo bao mệt nhoài trong tim\n\n[Chorus]\nNgày mai sẽ dịu dàng hơn\nNhư nắng ấm sau cơn mưa dông\nNgày mai sẽ dịu dàng hơn\nEm ơi cứ tin, cứ tin đi nào"
+  },
+  {
+    "index": 2,
+    "display_title": "Một Mình Cũng Ổn Mà",
+    "slug": "MotMinhCungOnMa",
+    "mood_tag": "Bình yên • Yêu bản thân",
+    "scene_image": "./assets/scene_02.png",
+    "styles": "Vietnamese indie acoustic pop, soft warm female vocal singing in Vietnamese, gentle fingerpicking acoustic guitar, light ukulele, cozy morning cafe lo-fi vibes, peaceful self-love mood, 80 BPM",
+    "lyrics": "[Verse 1]\nSáng nay thức dậy một mình\nPha cà phê rồi nhìn nắng qua rèm\nCăn phòng vắng tiếng ai\nNhưng sao lòng lại thấy bình yên\n\n[Chorus]\nMột mình cũng ổn mà\nNấu cho mình bữa cơm ngon\nMột mình cũng ổn mà\nDắt mình đi dạo buổi chiều"
+  }
+]
