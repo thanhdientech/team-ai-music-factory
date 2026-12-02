@@ -85,7 +85,48 @@ def detect_best_encoder(requested: str = "auto") -> list[str]:
     return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"]
 
 
-def build_master_audio(tracks: list, master_wav: Path, crossfade_sec: float, target_lufs: float) -> list:
+def text_width(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont) -> int:
+    if not text:
+        return 0
+    bbox = draw.textbbox((0, 0), text, font=font)
+    return max(0, int(bbox[2] - bbox[0]))
+
+
+def fit_text(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, max_px: int) -> str:
+    """Truncate text with ellipsis so rendered width strictly stays <= max_px."""
+    text = (text or "").strip()
+    if max_px <= 10 or text_width(draw, text, font) <= max_px:
+        return text
+    ell = "…"
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        cand = text[:mid].rstrip(" ,.;:-–—(") + ell
+        if text_width(draw, cand, font) <= max_px:
+            lo = mid
+        else:
+            hi = mid - 1
+    return (text[:lo].rstrip(" ,.;:-–—(") + ell) if lo > 0 else ell
+
+
+def fit_font_and_text(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font_path: str,
+    start_size: int,
+    min_size: int,
+    max_px: int,
+) -> tuple[ImageFont.FreeTypeFont, str]:
+    """Scale font down from start_size to min_size to fit max_px, then truncate if still wider."""
+    for sz in range(start_size, min_size - 1, -2):
+        fnt = ImageFont.truetype(font_path, sz)
+        if text_width(draw, text, fnt) <= max_px:
+            return fnt, text
+    fnt = ImageFont.truetype(font_path, min_size)
+    return fnt, fit_text(draw, text, fnt, max_px)
+
+
+def compute_timeline(tracks: list, crossfade_sec: float) -> list:
     n = len(tracks)
     timeline = []
     cur = 0.0
@@ -93,7 +134,16 @@ def build_master_audio(tracks: list, master_wav: Path, crossfade_sec: float, tar
         dur = float(t["duration_sec"])
         timeline.append({**t, "start_sec": cur, "end_sec": cur + dur})
         cur = cur + dur - (crossfade_sec if idx < n - 1 else 0.0)
+    return timeline
 
+
+def build_master_audio(tracks: list, master_wav: Path, crossfade_sec: float, target_lufs: float, reuse: bool = False) -> list:
+    timeline = compute_timeline(tracks, crossfade_sec)
+    if reuse and master_wav.exists() and master_wav.stat().st_size > 100_000:
+        print(f"[=] Tai su dung Master Audio: {master_wav.name} ({master_wav.stat().st_size:,} bytes)")
+        return timeline
+
+    n = len(tracks)
     inputs = []
     fc = []
     for i, t in enumerate(tracks):
@@ -169,13 +219,13 @@ def build_srt_and_ass(timeline: list, srt_out: Path, ass_out: Path, w: int, h: i
 ScriptType: v4.00+
 PlayResX: {w}
 PlayResY: {h}
-WrapStyle: 2
+WrapStyle: 0
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: LyricMain,Roboto,46,&H00EBFBFF,&H00B7E76E,&H001C120E,&H96000000,-1,0,0,0,100,100,0.5,0,1,3.0,2.0,2,620,100,145,1
-Style: LyricNext,Roboto,28,&H00DFCEBA,&H00B7E76E,&H001C120E,&H80000000,0,0,0,0,100,100,0.3,0,1,2.0,1.2,2,620,100,98,1
+Style: LyricMain,Roboto,38,&H00EBFBFF,&H00B7E76E,&H001C120E,&H96000000,-1,0,0,0,100,100,0.4,0,1,3.2,1.8,2,635,125,160,1
+Style: LyricNext,Roboto,25,&H00DFCEBA,&H00B7E76E,&H001C120E,&H80000000,0,0,0,0,100,100,0.2,0,1,2.2,1.2,2,635,125,114,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -196,12 +246,11 @@ def render_scene_cards(cfg: dict, timeline: list, work_tmp: Path, w: int, h: int
     f_reg = find_vietnamese_font(["Montserrat-Regular.ttf", "Roboto-Regular.ttf", "arial.ttf"])
     f_it = find_vietnamese_font(["Montserrat-Italic.ttf", "Roboto-Italic.ttf", "ariali.ttf"])
     f_ch = ImageFont.truetype(f_bold, 28)
-    f_hd = ImageFont.truetype(f_reg, 18)
+    f_hd = ImageFont.truetype(f_reg, 17)
     f_lbl = ImageFont.truetype(f_bold, 16)
-    f_title = ImageFont.truetype(f_bold, 34)
-    f_mood = ImageFont.truetype(f_it, 20)
-    f_act = ImageFont.truetype(f_bold, 21)
-    f_idle = ImageFont.truetype(f_reg, 19)
+    f_mood = ImageFont.truetype(f_it, 19)
+    f_act = ImageFont.truetype(f_bold, 20)
+    f_idle = ImageFont.truetype(f_reg, 18)
 
     av_path = Path(cfg["paths"].get("avatar_logo", ""))
     avatar_circle = None
@@ -224,45 +273,67 @@ def render_scene_cards(cfg: dict, timeline: list, work_tmp: Path, w: int, h: int
         ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         d = ImageDraw.Draw(ov)
 
-        for y in range(h - 270, h):
-            t = (y - (h - 270)) / 270.0
-            d.line([(0, y), (w, y)], fill=(16, 22, 34, int(220 * (t ** 1.25))))
+        # Bottom contrast scrim (deep enough for daylight scenes)
+        for y in range(h - 310, h):
+            t = (y - (h - 310)) / 310.0
+            d.line([(0, y), (w, y)], fill=(14, 20, 32, int(238 * (t ** 1.2))))
 
-        # Header channel pill
-        d.rounded_rectangle([44, 38, 380, 114], radius=38, fill=(18, 25, 38, 175), outline=(253, 230, 138, 130), width=2)
+        # Header channel pill (auto-sized to fit handle + tagline cleanly)
+        ch_name = fit_text(d, cfg["channel"]["name"], f_ch, 390)
+        tagline = (cfg["channel"].get("tagline") or "").strip()
+        sub_raw = f"{cfg['channel']['handle']}  •  {tagline}" if tagline else cfg["channel"]["handle"]
+        ch_sub = fit_text(d, sub_raw, f_hd, 410)
+        pill_x2 = max(390, min(576, 130 + max(text_width(d, ch_name, f_ch), text_width(d, ch_sub, f_hd)) + 30))
+        d.rounded_rectangle([44, 38, pill_x2, 114], radius=38, fill=(18, 25, 38, 185), outline=(253, 230, 138, 145), width=2)
         if avatar_circle:
             av, mask = avatar_circle
             d.ellipse([51, 45, 117, 111], fill=(253, 230, 138, 230))
             ov.paste(av, (53, 47), mask)
-        d.text((130, 48), cfg["channel"]["name"], font=f_ch, fill=(255, 252, 240, 255))
-        d.text((130, 81), f"{cfg['channel']['handle']}  •  {cfg['channel'].get('tagline', '')}", font=f_hd, fill=(110, 231, 183, 245))
+        d.text((130, 48), ch_name, font=f_ch, fill=(255, 252, 240, 255))
+        d.text((130, 82), ch_sub, font=f_hd, fill=(110, 231, 183, 245))
 
-        # Left Frosted Glass Tracklist Card
-        x1, y1, x2, y2 = 44, 140, 488, min(680, 210 + len(timeline) * 58)
-        d.rounded_rectangle([x1, y1, x2, y2], radius=22, fill=(18, 25, 38, 165), outline=(255, 255, 255, 50), width=1)
-        d.text((x1 + 24, y1 + 20), cfg["channel"].get("episode_badge", "PLAYLIST"), font=f_lbl, fill=(110, 231, 183, 245))
+        # Left Frosted Glass Tracklist Card (strict pixel-width clamping, 0 overlap with durations)
+        x1, y1, x2, y2 = 44, 140, 520, min(680, 212 + len(timeline) * 58)
+        d.rounded_rectangle([x1, y1, x2, y2], radius=22, fill=(18, 25, 38, 180), outline=(255, 255, 255, 58), width=1)
+        badge_txt = fit_text(d, cfg["channel"].get("episode_badge", "PLAYLIST"), f_lbl, (x2 - x1) - 48)
+        d.text((x1 + 24, y1 + 20), badge_txt, font=f_lbl, fill=(110, 231, 183, 245))
         d.line([(x1 + 24, y1 + 48), (x2 - 24, y1 + 48)], fill=(255, 255, 255, 45), width=1)
 
         row_y = y1 + 64
         for j, item in enumerate(timeline):
+            dur_str = fmt_mmss(item["duration_sec"])
             if j == active_idx:
-                d.rounded_rectangle([x1 + 14, row_y - 6, x2 - 14, row_y + 48], radius=12, fill=(15, 24, 38, 220), outline=(110, 231, 183, 225), width=2)
+                d.rounded_rectangle([x1 + 14, row_y - 6, x2 - 14, row_y + 48], radius=12, fill=(15, 24, 38, 228), outline=(110, 231, 183, 230), width=2)
                 tx, ty = x1 + 28, row_y + 10
                 d.polygon([(tx, ty), (tx, ty + 14), (tx + 12, ty + 7)], fill=(110, 231, 183, 255))
-                d.text((x1 + 48, row_y + 3), f"{item['index']:02d}. {item['display_title']}", font=f_act, fill=(253, 230, 138, 255))
-                d.text((x1 + 48, row_y + 27), f"{item['mood_tag']}  •  {fmt_mmss(item['duration_sec'])}", font=f_hd, fill=(226, 232, 240, 235))
+                act_max_w = (x2 - 26) - (x1 + 48)
+                act_title = fit_text(d, f"{item['index']:02d}. {item['display_title']}", f_act, act_max_w)
+                d.text((x1 + 48, row_y + 3), act_title, font=f_act, fill=(253, 230, 138, 255))
+                suffix = f"  •  {dur_str}"
+                mood_max_w = act_max_w - text_width(d, suffix, f_hd)
+                act_mood = fit_text(d, item["mood_tag"], f_hd, max(60, mood_max_w))
+                d.text((x1 + 48, row_y + 27), f"{act_mood}{suffix}", font=f_hd, fill=(226, 232, 240, 238))
                 row_y += 66
             else:
-                d.text((x1 + 28, row_y + 4), f"{item['index']:02d}. {item['display_title']}", font=f_idle, fill=(235, 240, 248, 215))
-                d.text((x2 - 78, row_y + 5), fmt_mmss(item["duration_sec"]), font=f_hd, fill=(168, 183, 204, 210))
+                dur_w = text_width(d, dur_str, f_hd)
+                dur_x = x2 - 24 - dur_w
+                idle_max_w = dur_x - (x1 + 28) - 18
+                idle_title = fit_text(d, f"{item['index']:02d}. {item['display_title']}", f_idle, max(80, idle_max_w))
+                d.text((x1 + 28, row_y + 4), idle_title, font=f_idle, fill=(235, 240, 248, 225))
+                d.text((dur_x, row_y + 5), dur_str, font=f_hd, fill=(168, 183, 204, 215))
                 row_y += 46
 
+        # Bottom-left Now Playing block (strictly bounded to x = 54..574, 61px clear of ASS lyrics at x >= 635)
+        np_max_w = 520
         d.text((54, h - 190), f"ĐANG PHÁT  •  {tr['index']:02d} / {len(timeline):02d}", font=f_lbl, fill=(110, 231, 183, 245))
-        d.text((54, h - 166), tr["display_title"], font=f_title, fill=(255, 252, 240, 255))
-        d.text((54, h - 122), tr["mood_tag"], font=f_mood, fill=(253, 230, 138, 235))
-        d.rounded_rectangle([54, h - 78, 594, h - 70], radius=4, fill=(255, 255, 255, 70))
+        np_font, np_title = fit_font_and_text(d, tr["display_title"], f_bold, start_size=32, min_size=24, max_px=np_max_w)
+        d.text((54, h - 164), np_title, font=np_font, fill=(255, 252, 240, 255))
+        np_mood = fit_text(d, tr["mood_tag"], f_mood, np_max_w)
+        d.text((54, h - 122), np_mood, font=f_mood, fill=(253, 230, 138, 235))
+        d.rounded_rectangle([54, h - 78, 54 + np_max_w, h - 70], radius=4, fill=(255, 255, 255, 75))
         d.text((54, h - 60), "00:00", font=f_hd, fill=(203, 213, 225, 225))
-        d.text((536, h - 60), fmt_mmss(tr["duration_sec"]), font=f_hd, fill=(226, 232, 240, 245))
+        dur_lbl = fmt_mmss(tr["duration_sec"])
+        d.text((54 + np_max_w - text_width(d, dur_lbl, f_hd), h - 60), dur_lbl, font=f_hd, fill=(226, 232, 240, 245))
 
         if wm_img:
             ov.paste(wm_img, (w - 108, h - 108), wm_img)
@@ -273,8 +344,11 @@ def render_scene_cards(cfg: dict, timeline: list, work_tmp: Path, w: int, h: int
     return out_paths
 
 
-def render_firefly_loop(work_tmp: Path, w: int, h: int, fps: int) -> Path:
+def render_firefly_loop(work_tmp: Path, w: int, h: int, fps: int, reuse: bool = False) -> Path:
     out_mp4 = work_tmp / "fireflies_12s_loop.mp4"
+    if reuse and out_mp4.exists() and out_mp4.stat().st_size > 100_000:
+        print(f"[=] Tai su dung fireflies loop: {out_mp4.name}")
+        return out_mp4
     n_frames = 12 * fps
     rng = np.random.default_rng(2026)
     n_p = 65
@@ -308,8 +382,11 @@ def render_firefly_loop(work_tmp: Path, w: int, h: int, fps: int) -> Path:
     return out_mp4
 
 
-def render_visualizer_strip(master_wav: Path, work_tmp: Path, total_sec: float, fps: int) -> Path:
+def render_visualizer_strip(master_wav: Path, work_tmp: Path, total_sec: float, fps: int, reuse: bool = False) -> Path:
     out_mp4 = work_tmp / "visualizer_strip.mp4"
+    if reuse and out_mp4.exists() and out_mp4.stat().st_size > 100_000:
+        print(f"[=] Tai su dung visualizer strip: {out_mp4.name}")
+        return out_mp4
     vw, vh = 592, 84
     total_frames = int(math.ceil(total_sec * fps))
     with wave.open(str(master_wav), "rb") as wf:
@@ -429,7 +506,7 @@ def render_segmented_zero_oom(
 
         fc = ";".join([
             f"[0:v]format=yuv420p,loop=loop=-1:size=1:start=0,setpts=N/({fps}*TB),trim=duration={seg_dur:.3f},"
-            f"drawbox=x=54:y={h-78}:w='max(4,min(540,540*t/{seg_dur:.3f}))':h=8:color=#6EE7B7@0.95:t=fill[base]",
+            f"drawbox=x=54:y={h-78}:w='max(4,min(520,520*t/{seg_dur:.3f}))':h=8:color=#6EE7B7@0.95:t=fill[base]",
             "[1:v]colorkey=0x000000:0.14:0.25,format=yuva420p[ff]",
             "[base][ff]overlay=0:0:shortest=1[v_ff]",
             "[2:v]colorkey=0x000000:0.12:0.08,format=yuva420p[vz]",
@@ -451,6 +528,7 @@ def render_segmented_zero_oom(
 
     concat_list = work_tmp / "concat_segs.txt"
     concat_list.write_text("\n".join(f"file '{p.as_posix()}'" for p in seg_files) + "\n", encoding="utf-8")
+    target_mp4 = _pick_writable_output(final_mp4)
     subprocess.run([
         "ffmpeg", "-y",
         "-f", "concat", "-safe", "0", "-i", str(concat_list),
@@ -458,14 +536,79 @@ def render_segmented_zero_oom(
         "-map", "0:v:0", "-map", "1:a:0",
         "-c:v", "copy", "-c:a", "aac", "-b:a", "320k", "-ar", "48000",
         "-shortest", "-movflags", "+faststart",
-        str(final_mp4),
+        str(target_mp4),
     ], check=True)
+    return target_mp4
+
+
+def _pick_writable_output(path: Path) -> Path:
+    """If target MP4 is locked by an open video player on Windows, fall back cleanly to _v2/_v3."""
+    if not path.exists():
+        return path
+    try:
+        with open(path, "r+b"):
+            return path
+    except OSError:
+        for k in range(2, 20):
+            alt = path.with_name(f"{path.stem}_v{k}{path.suffix}")
+            if not alt.exists():
+                print(f"[!] File dang mo khoa ({path.name}) -> luu an toan sang: {alt.name}")
+                return alt
+        return path
+
+
+def render_preview_frames(timeline: list, cards: list[Path], ff_mp4: Path, vz_mp4: Path, ass_out: Path, work_tmp: Path, out_dir: Path, cf_sec: float, h: int, fps: int, all_tracks: bool) -> list[Path]:
+    """Fast 1-frame-per-track preview (with ASS lyrics + visualizer + fireflies) in ~1s/frame."""
+    total_sec = timeline[-1]["end_sec"]
+    bounds = [0.0] + [timeline[i]["start_sec"] + cf_sec / 2.0 for i in range(1, len(timeline))] + [total_sec]
+    ass_full = ass_out.read_text(encoding="utf-8-sig")
+    saved = []
+    indices = range(len(cards)) if all_tracks else [0]
+    for i in indices:
+        s0, s1 = bounds[i], bounds[i + 1]
+        seg_dur = s1 - s0
+        seg_ass = work_tmp / f"prev_seg_{i+1:02d}.ass"
+        _build_seg_ass(ass_full, s0, s1, seg_ass)
+        # Pick a timestamp that has an active LyricMain line near the middle of the track
+        sample_t = min(max(15.0, seg_dur * 0.45), max(1.0, seg_dur - 5.0))
+        for ln in seg_ass.read_text(encoding="utf-8-sig").splitlines():
+            if ln.startswith("Dialogue:") and ",LyricMain," in ln:
+                parts = ln.split(",", 9)
+                t0, t1 = _parse_ass_t(parts[1]), _parse_ass_t(parts[2])
+                if t0 >= seg_dur * 0.35 and len(parts[9]) >= 35:
+                    sample_t = (t0 + t1) / 2.0
+                    break
+        ass_esc = str(seg_ass.resolve()).replace("\\", "/").replace(":", "\\:")
+        out_png = out_dir / (f"PREVIEW_SONG_{i+1:02d}.png" if all_tracks else "PREVIEW_CHECK_FRAME.png")
+        prog_w = int(max(4, min(520, 520.0 * sample_t / max(1.0, seg_dur))))
+        fc = ";".join([
+            f"[0:v]format=yuv420p,drawbox=x=54:y={h-78}:w={prog_w}:h=8:color=#6EE7B7@0.95:t=fill[base]",
+            "[1:v]colorkey=0x000000:0.14:0.25,format=yuva420p[ff]",
+            "[base][ff]overlay=0:0:shortest=1[v_ff]",
+            "[2:v]colorkey=0x000000:0.12:0.08,format=yuva420p[vz]",
+            f"[v_ff][vz]overlay=x=640:y={h-102}:shortest=1[v_vz]",
+            f"[v_vz]setpts=PTS+{sample_t:.3f}/TB,ass='{ass_esc}',format=yuv420p[vout]",
+        ])
+        subprocess.run([
+            "ffmpeg", "-y",
+            "-i", str(cards[i]),
+            "-ss", f"{sample_t % 12.0:.3f}", "-i", str(ff_mp4),
+            "-ss", f"{s0 + sample_t:.3f}", "-i", str(vz_mp4),
+            "-filter_complex", fc,
+            "-map", "[vout]", "-frames:v", "1", str(out_png),
+        ], check=True)
+        print(f"[+] PREVIEW_OK (Song {i+1:02d} @ {sample_t:.1f}s): {out_png}")
+        saved.append(out_png)
+    return saved
 
 
 def main():
-    ap = argparse.ArgumentParser(description="FFmpeg Music Playlist 1080p Video Producer v1.2 (Zero-OOM Segmented)")
+    ap = argparse.ArgumentParser(description="FFmpeg Music Playlist 1080p Video Producer v1.2.2 (Zero-OOM + Auto-Fit Layout)")
     ap.add_argument("--config", required=True, help="Duong dan config.json")
-    ap.add_argument("--preview", action="store_true", help="Chi xuat 1 anh preview tai giay 45 de kiem tra mau goc")
+    ap.add_argument("--preview", action="store_true", help="Xuat 1 anh preview Song 01 co ASS lyrics de kiem tra bo cuc")
+    ap.add_argument("--preview-all", action="store_true", help="Xuat anh preview cho TAT CA cac bai co ASS lyrics (~1s/bai)")
+    ap.add_argument("--reuse-media", action="store_true", help="Tai su dung Master_Loudnorm.wav, fireflies & visualizer neu da co")
+    ap.add_argument("--output-name", default="", help="Ten file MP4 dau ra tuy chon trong FINAL/")
     ap.add_argument("--mode", choices=["segmented", "single"], default="segmented", help="segmented (<200MB RAM, mac dinh) | single (1-pass xfade)")
     args = ap.parse_args()
 
@@ -481,48 +624,30 @@ def main():
     master_wav = ep_dir / "audio" / "Master_Loudnorm.wav"
     srt_out = ep_dir / "subtitles" / "Lyrics.srt"
     ass_out = ep_dir / "subtitles" / "Lyrics.ass"
-    final_mp4 = ep_dir / "FINAL" / f"{cfg['channel']['name']}_{cfg['channel']['episode_code']}_1080p.mp4"
+    out_name = args.output_name.strip() or f"{cfg['channel']['name']}_{cfg['channel']['episode_code']}_1080p.mp4"
+    final_mp4 = ep_dir / "FINAL" / out_name
     final_mp4.parent.mkdir(parents=True, exist_ok=True)
 
-    timeline = build_master_audio(manifest, master_wav, cf_sec, target_lufs)
+    timeline = build_master_audio(manifest, master_wav, cf_sec, target_lufs, reuse=args.reuse_media)
     total_sec = timeline[-1]["end_sec"]
     build_srt_and_ass(timeline, srt_out, ass_out, w, h)
     cards = render_scene_cards(cfg, timeline, work_tmp, w, h)
-    ff_mp4 = render_firefly_loop(work_tmp, w, h, fps)
-    vz_mp4 = render_visualizer_strip(master_wav, work_tmp, total_sec, fps)
+    ff_mp4 = render_firefly_loop(work_tmp, w, h, fps, reuse=args.reuse_media)
+    vz_mp4 = render_visualizer_strip(master_wav, work_tmp, total_sec, fps, reuse=args.reuse_media)
 
-    if args.preview:
-        inputs, fc = [], []
-        for i, (tr, png) in enumerate(zip(timeline, cards)):
-            dur = float(tr["duration_sec"])
-            inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(png)]
-            fc.append(f"[{i}:v]format=yuv420p,drawbox=x=54:y={h-78}:w='max(4,min(540,540*t/{dur:.3f}))':h=8:color=#6EE7B7@0.95:t=fill[s{i}]")
-        prev, offset = "s0", 0.0
-        for i in range(1, len(timeline)):
-            offset += float(timeline[i - 1]["duration_sec"]) - cf_sec
-            fc.append(f"[{prev}][s{i}]xfade=transition=fade:duration={cf_sec:.2f}:offset={offset:.3f}[xf{i}]")
-            prev = f"xf{i}"
-        ff_idx, vz_idx = len(timeline), len(timeline) + 1
-        inputs += ["-stream_loop", "-1", "-i", str(ff_mp4), "-i", str(vz_mp4)]
-        ass_esc = str(ass_out.resolve()).replace("\\", "/").replace(":", "\\:")
-        fc.append(f"[{ff_idx}:v]colorkey=0x000000:0.14:0.25,format=yuva420p[ff]")
-        fc.append(f"[{prev}][ff]overlay=0:0:shortest=1[v_ff]")
-        fc.append(f"[{vz_idx}:v]colorkey=0x000000:0.12:0.08,format=yuva420p[vz]")
-        fc.append(f"[v_ff][vz]overlay=x=640:y={h-102}:shortest=1[v_vz]")
-        fc.append(f"[v_vz]ass='{ass_esc}',format=yuv420p[vout]")
-        prev_png = ep_dir / "FINAL" / "PREVIEW_CHECK_FRAME.png"
-        subprocess.run(["ffmpeg", "-y", *inputs, "-filter_complex", ";".join(fc), "-map", "[vout]", "-ss", "45", "-frames:v", "1", str(prev_png)], check=True)
-        print(f"[+] PREVIEW_OK: {prev_png}")
+    if args.preview or args.preview_all:
+        render_preview_frames(timeline, cards, ff_mp4, vz_mp4, ass_out, work_tmp, ep_dir / "FINAL", cf_sec, h, fps, all_tracks=args.preview_all)
         return
 
     if args.mode == "segmented":
-        render_segmented_zero_oom(timeline, cards, ff_mp4, vz_mp4, master_wav, ass_out, work_tmp, final_mp4, cf_sec, h, fps)
+        final_mp4 = render_segmented_zero_oom(timeline, cards, ff_mp4, vz_mp4, master_wav, ass_out, work_tmp, final_mp4, cf_sec, h, fps)
     else:
+        final_mp4 = _pick_writable_output(final_mp4)
         inputs, fc = [], []
         for i, (tr, png) in enumerate(zip(timeline, cards)):
             dur = float(tr["duration_sec"])
             inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(png)]
-            fc.append(f"[{i}:v]format=yuv420p,drawbox=x=54:y={h-78}:w='max(4,min(540,540*t/{dur:.3f}))':h=8:color=#6EE7B7@0.95:t=fill[s{i}]")
+            fc.append(f"[{i}:v]format=yuv420p,drawbox=x=54:y={h-78}:w='max(4,min(520,520*t/{dur:.3f}))':h=8:color=#6EE7B7@0.95:t=fill[s{i}]")
         prev, offset = "s0", 0.0
         for i in range(1, len(timeline)):
             offset += float(timeline[i - 1]["duration_sec"]) - cf_sec
