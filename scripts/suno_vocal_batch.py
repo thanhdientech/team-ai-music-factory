@@ -13,6 +13,7 @@ Nang cap v1.2:
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -267,20 +268,43 @@ class SunoBridgeClient:
 
 
 def save_5layer_copyright_evidence(
-    client: SunoBridgeClient,
+    client: SunoBridgeClient | None,
     cfg: dict,
     song_id: str,
     suno_title: str,
     workspace_name: str,
     workspace_id: str,
-    audio_path: Path,
+    audio_path: Path | None,
     lyrics_text: str,
     episode_dir: Path,
+    raw_clip_override: dict | None = None,
+    raw_billing_override: dict | None = None,
+    aligned_words: list | None = None,
 ) -> dict:
-    raw_clip = client.get_clip_full(song_id)
-    raw_billing = ((client.call("suno_premier_api", subop="get_billing_info").get("result")) or {}).get("billing") or {}
-    probe_data = run_ffprobe(audio_path)
-    file_sha256 = sha256_file(audio_path)
+    ep_ev_dir = episode_dir / "suno_copyright_evidence" / song_id
+    if raw_clip_override is not None:
+        raw_clip = raw_clip_override
+    elif client is not None:
+        raw_clip = client.get_clip_full(song_id)
+    elif (ep_ev_dir / "raw_clip_metadata.json").exists():
+        raw_clip = json.loads((ep_ev_dir / "raw_clip_metadata.json").read_text(encoding="utf-8"))
+    else:
+        raw_clip = {}
+
+    if raw_billing_override is not None:
+        raw_billing = raw_billing_override
+    elif client is not None:
+        raw_billing = ((client.call("suno_premier_api", subop="get_billing_info").get("result")) or {}).get("billing") or {}
+    elif (ep_ev_dir / "raw_billing_snapshot.json").exists():
+        raw_billing = json.loads((ep_ev_dir / "raw_billing_snapshot.json").read_text(encoding="utf-8"))
+    else:
+        raw_billing = {}
+
+    has_audio = audio_path is not None and audio_path.exists()
+    probe_data = run_ffprobe(audio_path) if has_audio else {"format": {"duration": str((raw_clip.get("metadata") or {}).get("duration") or 0)}}
+    file_sha256 = sha256_file(audio_path) if has_audio else "PENDING_EXTERNAL_DOWNLOAD"
+    file_size = audio_path.stat().st_size if has_audio else 0
+    audio_name = audio_path.name if has_audio else f"{suno_title}.mp3 (chờ tải ngoài 0-quota)"
     ownership = raw_clip.get("ownership") or {}
     created_at = raw_clip.get("created_at") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     suno_cfg = cfg["suno"]
@@ -292,8 +316,9 @@ def save_5layer_copyright_evidence(
         "suno_url": f"https://suno.com/song/{song_id}",
         "workspace_name": workspace_name,
         "workspace_id": workspace_id,
-        "audio_file_name": audio_path.name,
-        "file_size_bytes": audio_path.stat().st_size,
+        "audio_file_name": audio_name,
+        "download_mode": "zero_quota_external" if not raw_clip.get("is_download_unlocked") else "official_suno_unlock",
+        "file_size_bytes": file_size,
         "sha256": file_sha256,
         "ownership": ownership,
         "is_download_unlocked": raw_clip.get("is_download_unlocked"),
@@ -321,8 +346,8 @@ Verification Details:
 - Track Title / UUID: {suno_title} / {song_id}
 - Original Suno URL: https://suno.com/song/{song_id}
 - Created UTC: {created_at}
-- Original Audio SHA-256: {file_sha256}
-- Duration / Size: {probe_data.get('format', {}).get('duration')}s / {audio_path.stat().st_size:,} bytes
+- Audio SHA-256: {file_sha256}
+- Duration / Size: {probe_data.get('format', {}).get('duration')}s / {file_size:,} bytes
 
 Full Stripe Invoice & Receipt PDFs, raw Suno API ownership records, and timestamped human-authored lyrics are archived and available upon request. Please release this claim promptly.
 
@@ -331,22 +356,98 @@ Thank you,
 """
 
     vault_dir = Path(cfg["paths"]["copyright_vault_dir"])
-    for target in (episode_dir / "suno_copyright_evidence" / song_id, vault_dir / song_id):
+    for target in (ep_ev_dir, vault_dir / song_id):
         target.mkdir(parents=True, exist_ok=True)
         (target / "raw_clip_metadata.json").write_text(json.dumps(raw_clip, ensure_ascii=False, indent=2), encoding="utf-8")
         (target / "raw_billing_snapshot.json").write_text(json.dumps(raw_billing, ensure_ascii=False, indent=2), encoding="utf-8")
         (target / "audio_sha256_ffprobe.json").write_text(json.dumps(proof, ensure_ascii=False, indent=2), encoding="utf-8")
         (target / "HUMAN_LYRICS_ORIGINAL.txt").write_text(lyrics_text, encoding="utf-8")
         (target / "CONTENT_ID_DISPUTE_READY_EN.txt").write_text(dispute_letter, encoding="utf-8")
+        if aligned_words is not None:
+            (target / "aligned_lyrics.json").write_text(json.dumps(aligned_words, ensure_ascii=False, indent=2), encoding="utf-8")
 
     return proof
 
 
+def find_external_audio(audio_dir: Path, suno_title: str, song_id: str, idx: int) -> Path | None:
+    """Tim file MP3/WAV tai ngoai (usesuno.com) trong audio_dir khop theo ten bai, song_id hoac so thu tu."""
+    candidates = [
+        audio_dir / f"{suno_title}.wav",
+        audio_dir / f"{suno_title}.mp3",
+        audio_dir / f"{song_id}.wav",
+        audio_dir / f"{song_id}.mp3",
+    ]
+    for c in candidates:
+        if c.exists() and c.stat().st_size > 100_000:
+            return c
+    if audio_dir.exists():
+        for p in sorted(audio_dir.iterdir()):
+            if p.suffix.lower() in (".mp3", ".wav", ".m4a") and p.stat().st_size > 100_000:
+                stem = p.stem.lower()
+                if song_id.lower() in stem or suno_title.lower() in stem or stem.startswith(f"{idx:02d}_") or stem.startswith(f"v{idx:02d}_"):
+                    return p
+    return None
+
+
+def attach_external_audio_files(cfg: dict, ep_dir: Path, manifest_path: Path) -> int:
+    """Gan file MP3/WAV tai ngoai (0 luot tai Suno) -> tinh SHA-256 + ffprobe + cap nhat 5 lop bang chung."""
+    assert manifest_path.exists(), f"Chua co {manifest_path}. Hay chay --metadata-only truoc!"
+    audio_dir = ep_dir / "audio"
+    items = json.loads(manifest_path.read_text(encoding="utf-8"))
+    attached = 0
+    for item in items:
+        idx = int(item["index"])
+        suno_title = item["suno_title"]
+        song_id = item["song_id"]
+        found = find_external_audio(audio_dir, suno_title, song_id, idx)
+        if not found:
+            print(f"[!] Chua thay file audio cho Bai {idx:02d} ({suno_title}) trong {audio_dir}")
+            print(f"    -> Tai MP3 tai https://usesuno.com/vi/tools/downloader/ tu link: {item['suno_url']}")
+            print(f"    -> Dat ten: {audio_dir / (suno_title + '.mp3')}")
+            continue
+        proof = save_5layer_copyright_evidence(
+            client=None,
+            cfg=cfg,
+            song_id=song_id,
+            suno_title=suno_title,
+            workspace_name=item.get("workspace_name", cfg["suno"]["workspace_name"]),
+            workspace_id=item.get("workspace_id", ""),
+            audio_path=found,
+            lyrics_text=item.get("lyrics", ""),
+            episode_dir=ep_dir,
+            aligned_words=item.get("aligned_words"),
+        )
+        dur = float(proof["ffprobe"]["format"]["duration"])
+        item["audio_file"] = str(found)
+        item["audio_format"] = found.suffix.lower().lstrip(".")
+        item["duration_sec"] = dur
+        item["sha256"] = proof["sha256"]
+        item["download_mode"] = "zero_quota_external"
+        attached += 1
+        print(f"[+] ATTACH OK Bai {idx:02d}: {found.name} | {dur:.1f}s | sha256={proof['sha256'][:16]}... | own={item.get('ownership_reason')}")
+    manifest_path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    return attached
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Suno Pro/Premier Vocal Batch Renderer v1.2 + 5-Layer Copyright Archiver")
+    # Luon go local proxy cho 127.0.0.1 khi noi chuyen voi Omni-Browser Bridge
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        os.environ.pop(k, None)
+
+    ap = argparse.ArgumentParser(description="Suno Pro/Premier Vocal Batch Renderer v1.2.1 (Ho tro Zero-Download-Quota 0/60)")
     ap.add_argument("--config", required=True, help="Duong dan file config.json")
     ap.add_argument("--songs", required=True, help="Duong dan file songs.json")
     ap.add_argument("--only", type=int, default=0, help="Chi chay 1 bai cu the (1..N), 0 = tat ca")
+    ap.add_argument(
+        "--metadata-only",
+        action="store_true",
+        help="Che do 0 luot tai Suno (Phuong an 1): tao nhac + luu 5 lop API subscribed + Aligned Lyrics + xuat link tai ngoai usesuno.com",
+    )
+    ap.add_argument(
+        "--attach-external-audio",
+        action="store_true",
+        help="Quet thu muc audio/ gan file MP3/WAV tai tu usesuno.com, tinh SHA-256 + ffprobe & khoa manifest",
+    )
     args = ap.parse_args()
 
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
@@ -354,6 +455,16 @@ def main():
     ep_dir = Path(cfg["paths"]["episode_dir"])
     audio_dir = ep_dir / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = ep_dir / "tracks_manifest.json"
+
+    if args.attach_external_audio:
+        n = attach_external_audio_files(cfg, ep_dir, manifest_path)
+        print(f"\n[+] DA GAN & KHOA SHA-256 CHO {n}/{len(songs)} BAI (0 LUOT TAI SUNO)!")
+        return
+
+    zero_quota = bool(args.metadata_only or cfg.get("suno", {}).get("zero_quota_mode", False))
+    if zero_quota:
+        print("[*] CHE DO ZERO-DOWNLOAD-QUOTA (0/60 luot tai Suno): KHONG goi Unlock/Download chinh thuc!")
 
     # Luu ho so ca tu goc cua con nguoi (utf-8-sig)
     lyrics_md = [f"# CA TU GOC — {cfg['channel']['name']} ({cfg['channel']['episode_code']})\n"]
@@ -367,7 +478,6 @@ def main():
     ws = client.ensure_workspace(cfg["suno"]["workspace_name"])
     print(f"[+] Workspace Suno: '{ws['name']}' (wid={ws['id']})")
 
-    manifest_path = ep_dir / "tracks_manifest.json"
     existing = {}
     if manifest_path.exists():
         for item in json.loads(manifest_path.read_text(encoding="utf-8")):
@@ -376,14 +486,25 @@ def main():
     ch_slug = slugify(cfg["channel"]["name"])
     ep_slug = slugify(cfg["channel"]["episode_code"])
     pref_fmt = cfg["suno"].get("audio_format", "wav").lower()
+    link_lines = [
+        "# DANH SACH LINK TAI NHAC 0-QUOTA (KHONG TRU LUOT TAI SUNO NHOM)",
+        "# Dan tung link duoi day vao: https://usesuno.com/vi/tools/downloader/",
+        f"# Sau khi tai MP3 ve, luu vao thu muc: {audio_dir}",
+        "# Roi chay: python scripts/suno_vocal_batch.py --config config.json --songs songs.json --attach-external-audio\n",
+    ]
 
     for song in songs:
         idx = int(song["index"])
         if args.only and idx != args.only:
             continue
-        if idx in existing and Path(existing[idx]["audio_file"]).exists():
+        if idx in existing and existing[idx].get("audio_file") and Path(existing[idx]["audio_file"]).exists():
             print(f"[=] Da co san Bai {idx:02d}: {existing[idx]['display_title']} -> bo qua.")
             continue
+        if zero_quota and idx in existing and existing[idx].get("song_id"):
+            print(f"[=] Da luu metadata 0-quota Bai {idx:02d}: {existing[idx]['suno_url']}")
+            link_lines.append(f"Bai {idx:02d} ({existing[idx]['suno_title']}.mp3): {existing[idx]['suno_url']}")
+            continue
+
         suno_title = f"{ch_slug}_{ep_slug}_V{idx:02d}_{slugify(song['slug'])}"
         print(f"\n=== BAI {idx}/{len(songs)}: {song['display_title']} ({suno_title}) ===")
 
@@ -401,13 +522,26 @@ def main():
             reverse=True,
         )[0]
         song_id = chosen["id"]
-        out_file, fmt = client.download_official_audio(song_id, audio_dir / suno_title, pref_fmt)
         aligned_words = client.fetch_aligned_lyrics(song_id)
-        proof = save_5layer_copyright_evidence(
-            client, cfg, song_id, suno_title, ws["name"], ws["id"], out_file, song["lyrics"], ep_dir
-        )
-        dur = float(proof["ffprobe"]["format"]["duration"])
-        print(f"[+] OK: {out_file.name} | {dur:.1f}s | aligned_words={len(aligned_words)} | ownership={proof['ownership'].get('ownership_reason')}")
+
+        if zero_quota:
+            out_file = None
+            fmt = "mp3_pending_external"
+            proof = save_5layer_copyright_evidence(
+                client, cfg, song_id, suno_title, ws["name"], ws["id"], None, song["lyrics"], ep_dir,
+                aligned_words=aligned_words,
+            )
+            dur = float((chosen.get("metadata") or {}).get("duration") or 0)
+            link_lines.append(f"Bai {idx:02d} ({suno_title}.mp3): https://suno.com/song/{song_id}")
+            print(f"[+] OK (0-QUOTA): https://suno.com/song/{song_id} | {dur:.1f}s | aligned_words={len(aligned_words)} | ownership={proof['ownership'].get('ownership_reason')}")
+        else:
+            out_file, fmt = client.download_official_audio(song_id, audio_dir / suno_title, pref_fmt)
+            proof = save_5layer_copyright_evidence(
+                client, cfg, song_id, suno_title, ws["name"], ws["id"], out_file, song["lyrics"], ep_dir,
+                aligned_words=aligned_words,
+            )
+            dur = float(proof["ffprobe"]["format"]["duration"])
+            print(f"[+] OK: {out_file.name} | {dur:.1f}s | aligned_words={len(aligned_words)} | ownership={proof['ownership'].get('ownership_reason')}")
 
         existing[idx] = {
             "index": idx,
@@ -420,8 +554,9 @@ def main():
             "all_variant_urls": [f"https://suno.com/song/{c['id']}" for c in clips],
             "workspace_name": ws["name"],
             "workspace_id": ws["id"],
-            "audio_file": str(out_file),
+            "audio_file": str(out_file) if out_file else "",
             "audio_format": fmt,
+            "download_mode": "zero_quota_external" if zero_quota else "official_suno_unlock",
             "duration_sec": dur,
             "scene_image": song.get("scene_image", ""),
             "sha256": proof["sha256"],
@@ -434,7 +569,12 @@ def main():
         ordered = [existing[k] for k in sorted(existing.keys())]
         manifest_path.write_text(json.dumps(ordered, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print("\n[+] HOAN TAT RENDER & LUU 5 LOP BAN QUYEN (v1.2)!")
+    if zero_quota:
+        links_file = ep_dir / "LINK_TAI_NHAC_0_QUOTA.txt"
+        links_file.write_text("\n".join(link_lines) + "\n", encoding="utf-8-sig")
+        print(f"\n[+] HOAN TAT CHE DO 0-QUOTA! Danh sach link tai MP3 da luu tai: {links_file}")
+    else:
+        print("\n[+] HOAN TAT RENDER & LUU 5 LOP BAN QUYEN (v1.2.1)!")
 
 
 if __name__ == "__main__":

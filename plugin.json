@@ -1,5 +1,5 @@
 {
   "name": "team-ai-music-factory",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Team Nhà Máy Kênh Nhạc AI YouTube & Facebook (Suno Pro/Premier + Edit Video 1080p + Pháp Lý 5 Lớp + Minh Chứng Con Người + iFixAi Audit 5 Trụ Cột): 4 Subagent khép kín từ sáng tác lời Việt (music-lyric-songwriter), tự động điều khiển Suno tải WAV & lưu 5 lớp bản quyền (music-suno-operator), dựng video 1080p có lời đồng bộ + sóng FFT + hạt bụi chống ảnh tĩnh (music-video-producer) đến kiểm toán QA, chống bịa đặt iFixAi & pháp lý độc lập (music-qa-legal-auditor)."
 }

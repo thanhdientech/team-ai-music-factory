@@ -17,6 +17,7 @@
 | 🤖 **Hướng dẫn tạo Team Subagent** | [`references/03_HUONG_DAN_TAO_TEAM_ANTIGRAVITY_SUBAGENT.md`](references/03_HUONG_DAN_TAO_TEAM_ANTIGRAVITY_SUBAGENT.md) | Cấu trúc Plugin Team Antigravity, cài đặt 1-click & cách tự viết thêm Subagent mới |
 | ⚖️ **Chống Bịa Đặt & iFixAi Audit** | [`references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md`](references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md) | Quy trình 5 Chốt Chặn chống ảo giác + Kiểm toán độc lập 5 Trụ Cột iFixAi (P1–P5, Grade A–F) |
 | 🎙️ **Bẻ Chất Giọng & Edit Zero-OOM (v1.2)** | [`references/05_KY_THUAT_BE_GIONG_VA_EDIT_ZERO_OOM.md`](references/05_KY_THUAT_BE_GIONG_VA_EDIT_ZERO_OOM.md) | Thoát giọng Suno đại trà (Mẫu A Nữ trầm khàn, Mẫu B Cổ Phong, Mẫu C Song ca Nam–Nữ), 5 bối cảnh & render `<200MB RAM` |
+| 🛡️ **Tải 0-Quota Qua Tool Thứ 3 (v1.2.1)** | [`references/06_QUY_CHE_SUNO_0_LUOT_TAI_CHO_CAC_TEAM.md`](references/06_QUY_CHE_SUNO_0_LUOT_TAI_CHO_CAC_TEAM.md) | Bảo vệ hạn mức `60 lượt/tháng`: `--metadata-only` lưu 5 lớp `subscribed` (`0` lượt Suno) → tải MP3 ngoài (`usesuno.com`) → `--attach-external-audio` |
 | ✍️ **Hồ Sơ Dấu Ấn Con Người** | [`templates/HUMAN_CREATIVE_PROOF.example.md`](templates/HUMAN_CREATIVE_PROOF.example.md) | Mẫu 5 điểm chạm thật (~10 phút/tập) chứng minh yếu tố con người cho YouTube YPP |
 
 ---
@@ -62,8 +63,13 @@ winget install Gyan.FFmpeg
 copy templates\config.example.json config.json
 copy templates\songs.example.json songs.json
 
-# Bước 2: Tự động tạo nhạc WAV có lời trên Suno + kéo Aligned Lyrics + lưu 5 lớp bản quyền
-python scripts/suno_vocal_batch.py --config config.json --songs songs.json
+# Bước 2A (Khuyên dùng — 0/60 lượt tải Suno): Tạo nhạc + lưu 5 lớp bản quyền API + Aligned Lyrics -> tải MP3 qua usesuno.com -> gắn SHA-256
+python scripts/suno_vocal_batch.py --config config.json --songs songs.json --metadata-only
+# (Dán các link trong LINK_TAI_NHAC_0_QUOTA.txt vào https://usesuno.com/vi/tools/downloader/ tải MP3 vào thư mục audio/)
+python scripts/suno_vocal_batch.py --config config.json --songs songs.json --attach-external-audio
+
+# Bước 2B (Tùy chọn tải WAV gốc chính thức trên Suno cho bài chủ lực — tốn 1/60 lượt tải/bài):
+# python scripts/suno_vocal_batch.py --config config.json --songs songs.json
 
 # Bước 3: Tạo Thumbnail YouTube 1280x720
 python scripts/build_thumbnail.py --config config.json
