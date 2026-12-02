@@ -390,7 +390,7 @@ def find_external_audio(audio_dir: Path, suno_title: str, song_id: str, idx: int
 
 
 def attach_external_audio_files(cfg: dict, ep_dir: Path, manifest_path: Path) -> int:
-    """Gan file MP3/WAV tai ngoai (0 luot tai Suno) -> tinh SHA-256 + ffprobe + cap nhat 5 lop bang chung."""
+    """Gan file MP3/WAV tai ngoai (0 luot download Suno) -> tinh SHA-256 + ffprobe + cap nhat 5 lop bang chung."""
     assert manifest_path.exists(), f"Chua co {manifest_path}. Hay chay --metadata-only truoc!"
     audio_dir = ep_dir / "audio"
     items = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -441,7 +441,7 @@ def main():
     ap.add_argument(
         "--metadata-only",
         action="store_true",
-        help="Che do 0 luot tai Suno (Phuong an 1): tao nhac + luu 5 lop API subscribed + Aligned Lyrics + xuat link tai ngoai usesuno.com",
+        help="Che do 0 luot download Suno (Phuong an 1): tao nhac + luu 5 lop API subscribed + Aligned Lyrics + xuat link tai ngoai usesuno.com",
     )
     ap.add_argument(
         "--attach-external-audio",
@@ -459,12 +459,12 @@ def main():
 
     if args.attach_external_audio:
         n = attach_external_audio_files(cfg, ep_dir, manifest_path)
-        print(f"\n[+] DA GAN & KHOA SHA-256 CHO {n}/{len(songs)} BAI (0 LUOT TAI SUNO)!")
+        print(f"\n[+] DA GAN & KHOA SHA-256 CHO {n}/{len(songs)} BAI (0 LUOT DOWNLOAD SUNO)!")
         return
 
     zero_quota = bool(args.metadata_only or cfg.get("suno", {}).get("zero_quota_mode", False))
     if zero_quota:
-        print("[*] CHE DO ZERO-DOWNLOAD-QUOTA (0/60 luot tai Suno): KHONG goi Unlock/Download chinh thuc!")
+        print("[*] CHE DO ZERO-DOWNLOAD-QUOTA (0/60 luot download Suno): KHONG goi Unlock/Download chinh thuc!")
 
     # Luu ho so ca tu goc cua con nguoi (utf-8-sig)
     lyrics_md = [f"# CA TU GOC — {cfg['channel']['name']} ({cfg['channel']['episode_code']})\n"]
@@ -487,7 +487,7 @@ def main():
     ep_slug = slugify(cfg["channel"]["episode_code"])
     pref_fmt = cfg["suno"].get("audio_format", "wav").lower()
     link_lines = [
-        "# DANH SACH LINK TAI NHAC 0-QUOTA (KHONG TRU LUOT TAI SUNO NHOM)",
+        "# DANH SACH LINK TAI NHAC 0-QUOTA (KHONG TRU LUOT DOWNLOAD SUNO NHOM)",
         "# Dan tung link duoi day vao: https://usesuno.com/vi/tools/downloader/",
         f"# Sau khi tai MP3 ve, luu vao thu muc: {audio_dir}",
         "# Roi chay: python scripts/suno_vocal_batch.py --config config.json --songs songs.json --attach-external-audio\n",

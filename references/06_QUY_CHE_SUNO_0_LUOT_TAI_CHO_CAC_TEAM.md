@@ -53,10 +53,19 @@
   3. Tự lưu `raw_clip_metadata.json`, `raw_billing_snapshot.json`, `aligned_lyrics.json` (khớp từng mili-giây), `HUMAN_LYRICS_ORIGINAL.txt` và `CONTENT_ID_DISPUTE_READY_EN.txt`.
   4. Xuất sẵn file **`LINK_TAI_NHAC_0_QUOTA.txt`** chứa toàn bộ link bài hát đã chọn.
 
-### Bước 3 — Tải file MP3 ngoài (`0` lượt tải nhóm)
-1. Mở file `LINK_TAI_NHAC_0_QUOTA.txt` (hoặc copy link `https://suno.com/song/<id>` của bản anh em nghe ưng nhất).
-2. Dán link vào: **https://usesuno.com/vi/tools/downloader/** để tải file `.mp3` về máy.
-3. Chép các file `.mp3` vào thư mục `audio/` của tập video và đặt tên khớp theo danh sách trong `LINK_TAI_NHAC_0_QUOTA.txt` (ví dụ: `AnMusic_Ep03_V01_MuaChieuPhoNho.mp3` — hoặc đặt tiền tố `01_...mp3`, `02_...mp3`).
+### Bước 3 — Tải hàng loạt file âm thanh ngoài (`0` lượt tải nhóm — Đã kiểm chứng thực tế!)
+1. Mở file `LINK_TAI_NHAC_0_QUOTA.txt` và copy **toàn bộ danh sách link** `https://suno.com/song/<id>` (tối đa **20 link/lần**).
+2. Mở trên Chrome (bật thêm **uBlock Origin Lite** để sạch quảng cáo):
+   - **Tải hàng loạt 1 file `.ZIP` (Khuyên dùng — nhanh nhất):** **https://usesuno.com/tools/batch/** → dán toàn bộ link (mỗi link 1 dòng) → chọn **Format: `Original`** *(xuất `.m4a` Opus 48kHz sạch gốc, còn nguyên thẻ `comment: made with suno; created=...; id=...`, nhẹ ~3 MB/bài)* hoặc **`WAV`** (`48kHz`) → chọn **Save As: `ZIP`** → bấm **`Download X as ZIP`**.
+   - **Tải lẻ từng bài:** **https://usesuno.com/vi/tools/downloader/**.
+   - *(Lưu ý thực tế: `usesuno.com` có CAPTCHA xác minh người thật và yêu cầu **giữ tab mở sáng màn hình** trong lúc tạo ZIP — không khóa màn hình giữa chừng).*
+3. Giải nén các file `.m4a` / `.wav` / `.mp3` vào thư mục `audio/` của tập video (hoặc để thẳng file `.zip` trong `Downloads` cho script giải nén tự động).
+
+### Bước 3B — Mô hình Chạy Đêm 2 Ca (Không cần thức dậy giữa đêm!)
+- **Ca đêm (AI tự chạy 100% lúc anh/team đi ngủ):** Sáng tác lời gốc → chạy `suno_vocal_batch.py --metadata-only` tạo 5–20 bài + lưu JSON `subscribed` + kéo Aligned Lyrics + vẽ đủ tranh bối cảnh & Thumbnail → xuất sẵn `LINK_TAI_NHAC_0_QUOTA.txt`.
+- **Sáng dậy (chỉ mất đúng 20 giây bấm 1 nút!):** Dán danh sách link vào `https://usesuno.com/tools/batch/` bấm `Download as ZIP` → chạy Bước 4 bên dưới để AI tự gắn `SHA-256`, render toàn bộ video 1080p & QA.
+- **Nếu muốn chạy đêm tự động 100% không cần bấm 20 giây buổi sáng:** Tách 1 gói **Suno Pro cá nhân riêng** để dùng đường tải WAV chính thức của Suno.
+- **⛔ CẢNH BÁO CẤM DÙNG REPO BULK CŨ TRÊN ACC CHUNG:** Không chạy các script GitHub đời cũ (`SunoSync`, `suno_bulk_downloader`) trên tài khoản nhóm vì Suno v6 đã khóa `cdn1.suno.ai` (`HTTP 403`) và lệnh bulk `/convert_wav/` có nguy cơ đốt sạch `60/60` lượt tải của cả nhóm!
 
 ### Bước 4 — Gắn file audio, khóa `SHA-256` & Render Video 1080p bình thường
 - Chạy 1 lệnh duy nhất để script tự nhận file MP3 trong `audio/`, đo `ffprobe`, tính mã băm `SHA-256`, cập nhật thư kháng cáo và hoàn thiện `tracks_manifest.json`:
