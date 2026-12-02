@@ -16,6 +16,7 @@
 | 🛡️ **Cẩm nang Pháp lý Suno 5 Lớp** | [`references/02_PHAP_LY_BAN_QUYEN_SUNO_5_LOP.md`](references/02_PHAP_LY_BAN_QUYEN_SUNO_5_LOP.md) | Quyền thương mại Pro/Premier, 5 lớp chứng cứ bản quyền, chống tự đánh Content ID & kịch bản kháng cáo YPP |
 | 🤖 **Hướng dẫn tạo Team Subagent** | [`references/03_HUONG_DAN_TAO_TEAM_ANTIGRAVITY_SUBAGENT.md`](references/03_HUONG_DAN_TAO_TEAM_ANTIGRAVITY_SUBAGENT.md) | Cấu trúc Plugin Team Antigravity, cài đặt 1-click & cách tự viết thêm Subagent mới |
 | ⚖️ **Chống Bịa Đặt & iFixAi Audit** | [`references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md`](references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md) | Quy trình 5 Chốt Chặn chống ảo giác + Kiểm toán độc lập 5 Trụ Cột iFixAi (P1–P5, Grade A–F) |
+| 🎙️ **Bẻ Chất Giọng & Edit Zero-OOM (v1.2)** | [`references/05_KY_THUAT_BE_GIONG_VA_EDIT_ZERO_OOM.md`](references/05_KY_THUAT_BE_GIONG_VA_EDIT_ZERO_OOM.md) | Thoát giọng Suno đại trà (Mẫu A Nữ trầm khàn, Mẫu B Cổ Phong, Mẫu C Song ca Nam–Nữ), 5 bối cảnh & render `<200MB RAM` |
 | ✍️ **Hồ Sơ Dấu Ấn Con Người** | [`templates/HUMAN_CREATIVE_PROOF.example.md`](templates/HUMAN_CREATIVE_PROOF.example.md) | Mẫu 5 điểm chạm thật (~10 phút/tập) chứng minh yếu tố con người cho YouTube YPP |
 
 ---

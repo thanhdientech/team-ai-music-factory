@@ -359,10 +359,114 @@ def render_visualizer_strip(master_wav: Path, work_tmp: Path, total_sec: float, 
     return out_mp4
 
 
+def _parse_ass_t(s: str) -> float:
+    hh, mm, rest = s.split(":")
+    ss, cs = rest.split(".")
+    return int(hh) * 3600 + int(mm) * 60 + int(ss) + int(cs) / 100.0
+
+
+def _build_seg_ass(ass_full: str, seg_start: float, seg_end: float, out_path: Path) -> None:
+    out_lines = []
+    for ln in ass_full.splitlines():
+        if ln.startswith("Dialogue:"):
+            parts = ln.split(",", 9)
+            t0, t1 = _parse_ass_t(parts[1]), _parse_ass_t(parts[2])
+            if t1 <= seg_start or t0 >= seg_end:
+                continue
+            nt0, nt1 = max(0.0, t0 - seg_start), min(seg_end - seg_start, t1 - seg_start)
+            if nt1 - nt0 < 0.05:
+                continue
+            parts[1], parts[2] = fmt_ass_time(nt0), fmt_ass_time(nt1)
+            out_lines.append(",".join(parts))
+        else:
+            out_lines.append(ln)
+    out_path.write_text("\n".join(out_lines) + "\n", encoding="utf-8-sig")
+
+
+def render_segmented_zero_oom(
+    timeline: list,
+    cards: list[Path],
+    ff_mp4: Path,
+    vz_mp4: Path,
+    master_wav: Path,
+    ass_out: Path,
+    work_tmp: Path,
+    final_mp4: Path,
+    cf_sec: float,
+    h: int,
+    fps: int,
+) -> None:
+    """Zero-OOM (<200MB RAM) segmented libx264 renderer with 1-shot PNG decode & auto-resume."""
+    total_sec = timeline[-1]["end_sec"]
+    bounds = [0.0] + [timeline[i]["start_sec"] + cf_sec / 2.0 for i in range(1, len(timeline))] + [total_sec]
+    ass_full = ass_out.read_text(encoding="utf-8-sig")
+    seg_files = []
+
+    for i, card in enumerate(cards):
+        s0, s1 = bounds[i], bounds[i + 1]
+        seg_dur = s1 - s0
+        seg_ass = work_tmp / f"seg_{i+1:02d}.ass"
+        seg_mp4 = work_tmp / f"seg_{i+1:02d}.mp4"
+        seg_files.append(seg_mp4)
+
+        if seg_mp4.exists():
+            pr = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(seg_mp4)],
+                capture_output=True, text=True,
+            )
+            try:
+                if abs(float(pr.stdout.strip()) - seg_dur) < 1.0:
+                    print(f"[=] Tai su dung phan doan da xong: {seg_mp4.name} ({seg_dur:.1f}s)")
+                    continue
+            except Exception:
+                pass
+            seg_mp4.unlink(missing_ok=True)
+
+        _build_seg_ass(ass_full, s0, s1, seg_ass)
+        ass_esc = str(seg_ass.resolve()).replace("\\", "/").replace(":", "\\:")
+        fade_in = 1.5 if i == 0 else 0.8
+        fade_out = 2.5 if i == len(cards) - 1 else 0.8
+
+        fc = ";".join([
+            f"[0:v]format=yuv420p,loop=loop=-1:size=1:start=0,setpts=N/({fps}*TB),trim=duration={seg_dur:.3f},"
+            f"drawbox=x=54:y={h-78}:w='max(4,min(540,540*t/{seg_dur:.3f}))':h=8:color=#6EE7B7@0.95:t=fill[base]",
+            "[1:v]colorkey=0x000000:0.14:0.25,format=yuva420p[ff]",
+            "[base][ff]overlay=0:0:shortest=1[v_ff]",
+            "[2:v]colorkey=0x000000:0.12:0.08,format=yuva420p[vz]",
+            f"[v_ff][vz]overlay=x=640:y={h-102}:shortest=1[v_vz]",
+            f"[v_vz]ass='{ass_esc}',fade=t=in:st=0:d={fade_in:.2f},fade=t=out:st={max(0.0, seg_dur - fade_out):.3f}:d={fade_out:.2f},format=yuv420p[vout]",
+        ])
+        print(f"[*] Render Zero-OOM phan doan {i+1}/{len(cards)} ({seg_dur:.1f}s)...")
+        subprocess.run([
+            "ffmpeg", "-y", "-filter_threads", "2",
+            "-threads", "1", "-i", str(card),
+            "-threads", "1", "-stream_loop", "-1", "-i", str(ff_mp4),
+            "-threads", "1", "-ss", f"{s0:.3f}", "-t", f"{seg_dur:.3f}", "-i", str(vz_mp4),
+            "-filter_complex", fc,
+            "-map", "[vout]", "-an", "-t", f"{seg_dur:.3f}", "-r", str(fps),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-threads", "4",
+            "-video_track_timescale", "30000",
+            str(seg_mp4),
+        ], check=True)
+
+    concat_list = work_tmp / "concat_segs.txt"
+    concat_list.write_text("\n".join(f"file '{p.as_posix()}'" for p in seg_files) + "\n", encoding="utf-8")
+    subprocess.run([
+        "ffmpeg", "-y",
+        "-f", "concat", "-safe", "0", "-i", str(concat_list),
+        "-i", str(master_wav),
+        "-map", "0:v:0", "-map", "1:a:0",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "320k", "-ar", "48000",
+        "-shortest", "-movflags", "+faststart",
+        str(final_mp4),
+    ], check=True)
+
+
 def main():
-    ap = argparse.ArgumentParser(description="FFmpeg Music Playlist 1080p Video Producer")
+    ap = argparse.ArgumentParser(description="FFmpeg Music Playlist 1080p Video Producer v1.2 (Zero-OOM Segmented)")
     ap.add_argument("--config", required=True, help="Duong dan config.json")
     ap.add_argument("--preview", action="store_true", help="Chi xuat 1 anh preview tai giay 45 de kiem tra mau goc")
+    ap.add_argument("--mode", choices=["segmented", "single"], default="segmented", help="segmented (<200MB RAM, mac dinh) | single (1-pass xfade)")
     args = ap.parse_args()
 
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
@@ -378,6 +482,7 @@ def main():
     srt_out = ep_dir / "subtitles" / "Lyrics.srt"
     ass_out = ep_dir / "subtitles" / "Lyrics.ass"
     final_mp4 = ep_dir / "FINAL" / f"{cfg['channel']['name']}_{cfg['channel']['episode_code']}_1080p.mp4"
+    final_mp4.parent.mkdir(parents=True, exist_ok=True)
 
     timeline = build_master_audio(manifest, master_wav, cf_sec, target_lufs)
     total_sec = timeline[-1]["end_sec"]
@@ -386,50 +491,61 @@ def main():
     ff_mp4 = render_firefly_loop(work_tmp, w, h, fps)
     vz_mp4 = render_visualizer_strip(master_wav, work_tmp, total_sec, fps)
 
-    inputs, fc = [], []
-    for i, (tr, png) in enumerate(zip(timeline, cards)):
-        dur = float(tr["duration_sec"])
-        inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(png)]
-        fc.append(f"[{i}:v]format=yuv420p,drawbox=x=54:y={h-78}:w='max(4,min(540,540*t/{dur:.3f}))':h=8:color=#6EE7B7@0.95:t=fill[s{i}]")
-
-    prev = "s0"
-    offset = 0.0
-    for i in range(1, len(timeline)):
-        offset += float(timeline[i - 1]["duration_sec"]) - cf_sec
-        fc.append(f"[{prev}][s{i}]xfade=transition=fade:duration={cf_sec:.2f}:offset={offset:.3f}[xf{i}]")
-        prev = f"xf{i}"
-
-    ff_idx = len(timeline)
-    vz_idx = ff_idx + 1
-    au_idx = ff_idx + 2
-    inputs += ["-stream_loop", "-1", "-i", str(ff_mp4), "-i", str(vz_mp4), "-i", str(master_wav)]
-
-    ass_esc = str(ass_out.resolve()).replace("\\", "/").replace(":", "\\:")
-    fc.append(f"[{ff_idx}:v]colorkey=0x000000:0.14:0.25,format=yuva420p[ff]")
-    fc.append(f"[{prev}][ff]overlay=0:0:shortest=1[v_ff]")
-    fc.append(f"[{vz_idx}:v]colorkey=0x000000:0.12:0.08,format=yuva420p[vz]")
-    fc.append(f"[v_ff][vz]overlay=x=640:y={h-102}:shortest=1[v_vz]")
-    fc.append(f"[v_vz]ass='{ass_esc}',fade=t=in:st=0:d=1.5,fade=t=out:st={max(1.0, total_sec-2.5):.3f}:d=2.5,format=yuv420p[vout]")
-
     if args.preview:
+        inputs, fc = [], []
+        for i, (tr, png) in enumerate(zip(timeline, cards)):
+            dur = float(tr["duration_sec"])
+            inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(png)]
+            fc.append(f"[{i}:v]format=yuv420p,drawbox=x=54:y={h-78}:w='max(4,min(540,540*t/{dur:.3f}))':h=8:color=#6EE7B7@0.95:t=fill[s{i}]")
+        prev, offset = "s0", 0.0
+        for i in range(1, len(timeline)):
+            offset += float(timeline[i - 1]["duration_sec"]) - cf_sec
+            fc.append(f"[{prev}][s{i}]xfade=transition=fade:duration={cf_sec:.2f}:offset={offset:.3f}[xf{i}]")
+            prev = f"xf{i}"
+        ff_idx, vz_idx = len(timeline), len(timeline) + 1
+        inputs += ["-stream_loop", "-1", "-i", str(ff_mp4), "-i", str(vz_mp4)]
+        ass_esc = str(ass_out.resolve()).replace("\\", "/").replace(":", "\\:")
+        fc.append(f"[{ff_idx}:v]colorkey=0x000000:0.14:0.25,format=yuva420p[ff]")
+        fc.append(f"[{prev}][ff]overlay=0:0:shortest=1[v_ff]")
+        fc.append(f"[{vz_idx}:v]colorkey=0x000000:0.12:0.08,format=yuva420p[vz]")
+        fc.append(f"[v_ff][vz]overlay=x=640:y={h-102}:shortest=1[v_vz]")
+        fc.append(f"[v_vz]ass='{ass_esc}',format=yuv420p[vout]")
         prev_png = ep_dir / "FINAL" / "PREVIEW_CHECK_FRAME.png"
-        prev_png.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["ffmpeg", "-y", *inputs, "-filter_complex", ";".join(fc), "-map", "[vout]", "-ss", "45", "-frames:v", "1", str(prev_png)], check=True)
         print(f"[+] PREVIEW_OK: {prev_png}")
         return
 
-    final_mp4.parent.mkdir(parents=True, exist_ok=True)
-    enc_args = detect_best_encoder(vcfg.get("encoder", "auto"))
-    subprocess.run([
-        "ffmpeg", "-y", *inputs, "-filter_complex", ";".join(fc),
-        "-map", "[vout]", "-map", f"{au_idx}:a:0", "-t", f"{total_sec:.3f}",
-        *enc_args, "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-movflags", "+faststart", str(final_mp4),
-    ], check=True)
+    if args.mode == "segmented":
+        render_segmented_zero_oom(timeline, cards, ff_mp4, vz_mp4, master_wav, ass_out, work_tmp, final_mp4, cf_sec, h, fps)
+    else:
+        inputs, fc = [], []
+        for i, (tr, png) in enumerate(zip(timeline, cards)):
+            dur = float(tr["duration_sec"])
+            inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{dur:.3f}", "-i", str(png)]
+            fc.append(f"[{i}:v]format=yuv420p,drawbox=x=54:y={h-78}:w='max(4,min(540,540*t/{dur:.3f}))':h=8:color=#6EE7B7@0.95:t=fill[s{i}]")
+        prev, offset = "s0", 0.0
+        for i in range(1, len(timeline)):
+            offset += float(timeline[i - 1]["duration_sec"]) - cf_sec
+            fc.append(f"[{prev}][s{i}]xfade=transition=fade:duration={cf_sec:.2f}:offset={offset:.3f}[xf{i}]")
+            prev = f"xf{i}"
+        ff_idx, vz_idx, au_idx = len(timeline), len(timeline) + 1, len(timeline) + 2
+        inputs += ["-stream_loop", "-1", "-i", str(ff_mp4), "-i", str(vz_mp4), "-i", str(master_wav)]
+        ass_esc = str(ass_out.resolve()).replace("\\", "/").replace(":", "\\:")
+        fc.append(f"[{ff_idx}:v]colorkey=0x000000:0.14:0.25,format=yuva420p[ff]")
+        fc.append(f"[{prev}][ff]overlay=0:0:shortest=1[v_ff]")
+        fc.append(f"[{vz_idx}:v]colorkey=0x000000:0.12:0.08,format=yuva420p[vz]")
+        fc.append(f"[v_ff][vz]overlay=x=640:y={h-102}:shortest=1[v_vz]")
+        fc.append(f"[v_vz]ass='{ass_esc}',fade=t=in:st=0:d=1.5,fade=t=out:st={max(1.0, total_sec-2.5):.3f}:d=2.5,format=yuv420p[vout]")
+        enc_args = detect_best_encoder(vcfg.get("encoder", "auto"))
+        subprocess.run([
+            "ffmpeg", "-y", *inputs, "-filter_complex", ";".join(fc),
+            "-map", "[vout]", "-map", f"{au_idx}:a:0", "-t", f"{total_sec:.3f}",
+            *enc_args, "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-movflags", "+faststart", str(final_mp4),
+        ], check=True)
 
     chapters = [{"index": tr["index"], "title": tr["display_title"], "timestamp": fmt_mmss(tr["start_sec"]), "duration": fmt_mmss(tr["duration_sec"])} for tr in timeline]
     (ep_dir / "chapters_exact.json").write_text(json.dumps(chapters, ensure_ascii=False, indent=2), encoding="utf-8")
-    shutil.rmtree(work_tmp, ignore_errors=True)
-    print(f"[+] RENDER HOAN TAT 100%: {final_mp4} ({final_mp4.stat().st_size:,} bytes)")
+    print(f"[+] RENDER HOAN TAT 100% ({args.mode}): {final_mp4} ({final_mp4.stat().st_size:,} bytes)")
 
 
 if __name__ == "__main__":

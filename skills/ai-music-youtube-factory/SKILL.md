@@ -21,6 +21,7 @@ group: "Sản Xuất Nhạc & Video AI"
 | **Cẩm nang Pháp lý Suno 5 Lớp** | `../../references/02_PHAP_LY_BAN_QUYEN_SUNO_5_LOP.md` | ToS Suno thương mại, 5 lớp bằng chứng bản quyền, chống tự đánh Content ID, kịch bản kháng cáo YPP |
 | **Hướng dẫn tạo Team Subagent** | `../../references/03_HUONG_DAN_TAO_TEAM_ANTIGRAVITY_SUBAGENT.md` | Cách cài đặt, cấu hình và điều phối 4 Subagents độc lập trên Antigravity |
 | **Chống Bịa Đặt & iFixAi Audit** | `../../references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md` | 5 Chốt Chặn chống ảo giác + Kiểm toán độc lập 5 trụ cột iFixAi (Apache 2.0) |
+| **Bẻ Chất Giọng v1.2 & Edit Zero-OOM** | `../../references/05_KY_THUAT_BE_GIONG_VA_EDIT_ZERO_OOM.md` | Công thức Mẫu A (Nữ trầm khàn), Mẫu B (Cổ Phong), Mẫu C (Song ca Nam–Nữ), 5 bối cảnh & render `<200MB RAM` |
 | **Tool Điều Khiển Suno v6** | `../../scripts/suno_vocal_batch.py` | Tự tạo Workspace, nhập lời Lexical editor, tải WAV gốc, kéo Aligned Lyrics & lưu 5 lớp bản quyền |
 | **Tool Edit Video 1080p GPU** | `../../scripts/render_music_video.py` | Ghép nhạc `-14 LUFS`, hạt bụi nắng `colorkey`, sóng nhạc FFT, Tracklist, phụ đề ASS & encode GPU/CPU |
 | **Tool Tạo Thumbnail** | `../../scripts/build_thumbnail.py` | Xuất ảnh bìa YouTube `1280×720` độ tương phản cao, 0 đè nhân vật |

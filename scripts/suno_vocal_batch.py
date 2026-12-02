@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 """
-Suno Pro/Premier Direct Vocal Render + 5-Layer Copyright Evidence Archiver (Clean Shareable Edition)
+Suno Pro/Premier Direct Vocal Render + 5-Layer Copyright Evidence Archiver (v1.2 — Clean Shareable Edition)
 Thuoc bo cong cu: team-ai-music-factory
 
-Tinh nang:
-  1. Ket noi Chrome Extension Bridge (http://127.0.0.1:8766) tren Profile da dang nhap Suno tra phi.
-  2. Tu dong tim hoac tao Workspace rieng theo ten kenh (1 Kenh = 1 Workspace).
-  3. Nhap loi bai hat tung dong vao Lexical editor [contenteditable='true'] + Styles + Title chuan.
-  4. Xac minh BAT BUOC: make_instrumental == False & co du loi hat (chong loi ra nhac khong loi).
-  5. Mo khoa ban hay nhat & tai file WAV goc khong nen qua S3 URL chinh thuc (fallback MP3 320k).
-  6. Keo Aligned Lyrics dong bo tung mili-giay tu Suno API.
-  7. Tu dong dong goi BO CHUNG CU BAN QUYEN 5 LOP + thu khang cao Content ID dien san.
+Nang cap v1.2:
+  - Ho tro dong thoi giao dien Suno v6 ca Tieng Anh (Advanced/Styles/Download) lan Tieng Viet
+  - Ho tro tuy chon `gender_click` tung bai ("Female" | "Male" | null cho Song ca Duet Mau C!)
+  - Tu dong mo rong khung `Styles` neu bi thu gon & luu `LYRICS_ALL_SONGS.txt` (utf-8-sig)
+  - Xac minh BAT BUOC: make_instrumental == False & co du loi hat + ownership_reason == "subscribed"
+  - Mo khoa & tai WAV goc + keo Aligned Lyrics dong bo tung mili-giay + luu 5 lop chung cu ban quyen
 """
 import argparse
 import hashlib
@@ -80,10 +78,9 @@ class SunoBridgeClient:
             if (p.get("name") or "").strip().lower() == workspace_name.strip().lower():
                 return {"id": p["id"], "name": p["name"], "created": False}
 
-        # UI creation fallback (ho tro ca giao dien tieng Viet & tieng Anh)
         self.call("goto", url="https://suno.com/me/workspaces")
         time.sleep(3.5)
-        for lbl in ("Không gian làm việc mới", "New Workspace"):
+        for lbl in ("New Workspace", "Không gian làm việc mới"):
             if self.call("click", text=lbl).get("status") == "ok":
                 time.sleep(1.2)
                 break
@@ -91,7 +88,7 @@ class SunoBridgeClient:
             if self.call("type", selector=sel, text=workspace_name, clear=True).get("status") == "ok":
                 time.sleep(0.8)
                 break
-        for btn in ("Tạo không gian làm việc", "Create Workspace", "Create", "Tạo"):
+        for btn in ("Create Workspace", "Tạo không gian làm việc", "Create", "Tạo"):
             if self.call("click", text=btn).get("status") == "ok":
                 time.sleep(3.0)
                 break
@@ -123,9 +120,17 @@ class SunoBridgeClient:
             first = False
             time.sleep(0.06)
 
-    def render_vocal_song(self, workspace_id: str, suno_title: str, styles: str, lyrics: str, wait_timeout: int = 220) -> list[dict]:
+    def render_vocal_song(
+        self,
+        workspace_id: str,
+        suno_title: str,
+        styles: str,
+        lyrics: str,
+        gender_click: str | None = None,
+        wait_timeout: int = 240,
+    ) -> list[dict]:
         self.call("goto", url=f"https://suno.com/create?wid={workspace_id}")
-        time.sleep(3.5)
+        time.sleep(4.0)
 
         before_res = self.call("suno_premier_api", subop="list_feed", workspaceId=workspace_id)
         before_clips = ((before_res.get("result") or {}).get("clips")) or []
@@ -141,45 +146,70 @@ class SunoBridgeClient:
             return valid_existing
         before_ids = {c["id"] for c in before_clips if c.get("id")}
 
-        if self.call("click", text="Nâng cao").get("status") != "ok":
-            self.call("click", text="Advanced")
+        if self.call("click", text="Advanced").get("status") != "ok":
+            self.call("click", text="Nâng cao")
         time.sleep(1.2)
 
         self.type_lyrics_multiline(lyrics)
         time.sleep(0.5)
 
-        self.call(
-            "type",
-            selector="textarea[aria-label='Styles'], textarea[aria-label='Phong cách'], textarea[placeholder*='style' i], textarea[placeholder*='phong cách' i], textarea",
-            text=styles.strip(),
-            clear=True,
+        style_sel = (
+            "textarea[aria-label='Styles'], textarea[aria-label='Phong cách'], "
+            "textarea[placeholder*='style' i], textarea[placeholder*='phong cách' i], "
+            "textarea[placeholder*='genre' i], textarea"
         )
+        r_st = self.call("type", selector=style_sel, text=styles.strip(), clear=True)
+        if r_st.get("status") != "ok":
+            if self.call("click", text="Styles").get("status") != "ok":
+                self.call("click", text="Phong cách")
+            time.sleep(0.8)
+            self.call("type", selector=style_sel, text=styles.strip(), clear=True)
         time.sleep(0.5)
+
+        # Chi chon Vocal Gender khi gender_click != None (de trong/null cho Song ca Duet Mau C!)
+        if gender_click:
+            for opt_lbl in ("More Options", "Advanced Options", "Tùy chọn nâng cao"):
+                if self.call("click", text=opt_lbl).get("status") == "ok":
+                    time.sleep(0.5)
+                    break
+            lbl_map = {"Female": ("Female", "Nữ"), "Male": ("Male", "Nam")}
+            for gl in lbl_map.get(gender_click, (gender_click,)):
+                if self.call("click", text=gl).get("status") == "ok":
+                    print(f"    [UI] Da chon Vocal Gender: {gl}")
+                    time.sleep(0.3)
+                    break
 
         self.call(
             "type",
-            selector="input[placeholder*='title' i], input[placeholder*='tiêu đề' i], input[placeholder*='tên' i], input[placeholder*='bài' i]",
+            selector="input[placeholder*='title' i], input[placeholder*='tiêu đề' i], input[placeholder*='tên' i], input[placeholder*='song' i]",
             text=suno_title,
             clear=True,
         )
         time.sleep(0.6)
 
-        if self.call("click", selector="button[aria-label='Create song'], button[aria-label='Tạo bài hát']").get("status") != "ok":
-            if self.call("click", text="Tạo").get("status") != "ok":
-                self.call("click", text="Create")
-        print(f"[*] Da bam Create '{suno_title}'. Dang doi Suno render...")
+        clicked = False
+        for kwargs in (
+            {"selector": "button[aria-label='Create song']"},
+            {"selector": "button[aria-label='Tạo bài hát']"},
+            {"text": "Create"},
+            {"text": "Tạo"},
+        ):
+            if self.call("click", **kwargs).get("status") == "ok":
+                clicked = True
+                break
+        if not clicked:
+            raise RuntimeError("Khong bam duoc nut Create tren Suno v6!")
+        print(f"[*] Da bam Create '{suno_title}'. Dang doi Suno v6 render...")
 
         deadline = time.time() + wait_timeout
         while time.time() < deadline:
-            time.sleep(7.0)
+            time.sleep(8.0)
             feed_res = self.call("suno_premier_api", subop="list_feed", workspaceId=workspace_id)
             clips = ((feed_res.get("result") or {}).get("clips")) or []
-            new_clips = [
-                c for c in clips
-                if c.get("id") not in before_ids
-                and (c.get("title") or "").strip().lower() == suno_title.strip().lower()
-            ]
-            done = [c for c in new_clips if c.get("status") == "complete"]
+            new_clips = [c for c in clips if c.get("id") not in before_ids]
+            titled = [c for c in new_clips if (c.get("title") or "").strip().lower() == suno_title.strip().lower()]
+            target = titled if titled else new_clips
+            done = [c for c in target if c.get("status") == "complete"]
             if len(done) >= 2 or (len(done) >= 1 and time.time() > deadline - 100):
                 full_clips = [self.get_clip_full(c["id"]) for c in done]
                 vocal_clips = [
@@ -190,7 +220,7 @@ class SunoBridgeClient:
                 if not vocal_clips:
                     raise RuntimeError(f"CANH BAO: Suno tao ra nhac khong loi cho '{suno_title}'! Hay kiem tra lai form.")
                 return vocal_clips
-            print(f"    ...doi render ({len(done)}/{len(new_clips)} complete)")
+            print(f"    ...doi render ({len(done)}/{len(target)} complete)")
         raise TimeoutError(f"Qua {wait_timeout}s ma '{suno_title}' chua hoan tat.")
 
     def download_official_audio(self, song_id: str, dest_stem: Path, preferred_fmt: str = "wav") -> tuple[Path, str]:
@@ -201,21 +231,23 @@ class SunoBridgeClient:
         full = self.get_clip_full(song_id)
         if not full.get("is_download_unlocked"):
             self.call("goto", url=f"https://suno.com/song/{song_id}")
-            time.sleep(3.2)
+            time.sleep(3.5)
             self.call("suno_ui_song_action", songId=song_id, uiAction="inspect_menu")
-            time.sleep(0.5)
-            self.call("click", text="Tải xuống")
+            time.sleep(0.6)
+            if self.call("click", text="Download").get("status") != "ok":
+                self.call("click", text="Tải xuống")
             time.sleep(1.2)
             self.call("click", selector=f"//button[contains(., '{preferred_fmt.upper()}')]")
             time.sleep(0.8)
-            if self.call("click", text="Mở khóa & tải xuống").get("status") != "ok":
-                self.call("click", text="Unlock & Download")
-            time.sleep(3.5)
+            for unlock_lbl in ("Unlock & Download", "Mở khóa & tải xuống", "Download File"):
+                if self.call("click", text=unlock_lbl).get("status") == "ok":
+                    break
+            time.sleep(4.0)
 
         fmts = (preferred_fmt, "mp3") if preferred_fmt == "wav" else ("mp3", "wav")
         for fmt in fmts:
             dest_path = dest_stem.with_suffix(f".{fmt}")
-            for attempt in range(12):
+            for _ in range(12):
                 r_dl = self.call("suno_premier_api", subop="get_download_url", songId=song_id, name=fmt)
                 dl_url = (r_dl.get("result") or {}).get("download_url")
                 if dl_url:
@@ -311,7 +343,7 @@ Thank you,
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Suno Pro/Premier Vocal Batch Renderer + 5-Layer Copyright Archiver")
+    ap = argparse.ArgumentParser(description="Suno Pro/Premier Vocal Batch Renderer v1.2 + 5-Layer Copyright Archiver")
     ap.add_argument("--config", required=True, help="Duong dan file config.json")
     ap.add_argument("--songs", required=True, help="Duong dan file songs.json")
     ap.add_argument("--only", type=int, default=0, help="Chi chay 1 bai cu the (1..N), 0 = tat ca")
@@ -322,6 +354,13 @@ def main():
     ep_dir = Path(cfg["paths"]["episode_dir"])
     audio_dir = ep_dir / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
+
+    # Luu ho so ca tu goc cua con nguoi (utf-8-sig)
+    lyrics_md = [f"# CA TU GOC — {cfg['channel']['name']} ({cfg['channel']['episode_code']})\n"]
+    for s in songs:
+        arch = s.get("voice_archetype") or s.get("mood_tag", "")
+        lyrics_md.append(f"## Bai {int(s['index']):02d}: {s['display_title']} ({arch})\n\n{s['lyrics']}\n")
+    (ep_dir / "LYRICS_ALL_SONGS.txt").write_text("\n".join(lyrics_md), encoding="utf-8-sig")
 
     client = SunoBridgeClient(cfg["suno"]["bridge_url"], cfg["suno"]["browser_profile_key"])
     client.ensure_online()
@@ -342,14 +381,23 @@ def main():
         idx = int(song["index"])
         if args.only and idx != args.only:
             continue
+        if idx in existing and Path(existing[idx]["audio_file"]).exists():
+            print(f"[=] Da co san Bai {idx:02d}: {existing[idx]['display_title']} -> bo qua.")
+            continue
         suno_title = f"{ch_slug}_{ep_slug}_V{idx:02d}_{slugify(song['slug'])}"
         print(f"\n=== BAI {idx}/{len(songs)}: {song['display_title']} ({suno_title}) ===")
 
-        clips = client.render_vocal_song(ws["id"], suno_title, song["styles"], song["lyrics"])
+        clips = client.render_vocal_song(
+            ws["id"],
+            suno_title,
+            song["styles"],
+            song["lyrics"],
+            gender_click=song.get("gender_click"),
+        )
         chosen = sorted(
             clips,
             key=lambda c: (-500 if float((c.get("metadata") or {}).get("duration") or 0) < 110 else 0)
-                          - abs(float((c.get("metadata") or {}).get("duration") or 0) - 195.0),
+                          - abs(float((c.get("metadata") or {}).get("duration") or 0) - 205.0),
             reverse=True,
         )[0]
         song_id = chosen["id"]
@@ -364,14 +412,18 @@ def main():
         existing[idx] = {
             "index": idx,
             "display_title": song["display_title"],
+            "voice_archetype": song.get("voice_archetype", ""),
             "suno_title": suno_title,
             "mood_tag": song["mood_tag"],
             "song_id": song_id,
             "suno_url": f"https://suno.com/song/{song_id}",
+            "all_variant_urls": [f"https://suno.com/song/{c['id']}" for c in clips],
+            "workspace_name": ws["name"],
+            "workspace_id": ws["id"],
             "audio_file": str(out_file),
             "audio_format": fmt,
             "duration_sec": dur,
-            "scene_image": song["scene_image"],
+            "scene_image": song.get("scene_image", ""),
             "sha256": proof["sha256"],
             "ownership_reason": proof["ownership"].get("ownership_reason"),
             "is_download_unlocked": proof["is_download_unlocked"],
@@ -382,7 +434,7 @@ def main():
         ordered = [existing[k] for k in sorted(existing.keys())]
         manifest_path.write_text(json.dumps(ordered, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print("\n[+] HOAN TAT RENDER & LUU 5 LOP BAN QUYEN!")
+    print("\n[+] HOAN TAT RENDER & LUU 5 LOP BAN QUYEN (v1.2)!")
 
 
 if __name__ == "__main__":
