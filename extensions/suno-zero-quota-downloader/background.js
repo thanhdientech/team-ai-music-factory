@@ -281,19 +281,15 @@ function waitForTabComplete(tabId, timeoutMs = 25000) {
 }
 
 async function ensureWorkerTab() {
+  // Always close previous tab & open a FRESH tab per song so Chrome never blocks
+  // "multiple automatic downloads" on the same tab AND memory stays clean!
   if (state.workerTabId != null) {
-    try {
-      const existing = await chrome.tabs.get(state.workerTabId);
-      if (existing && existing.id != null) {
-        await chrome.tabs.update(existing.id, { url: USESUNO_URL, active: false });
-        await waitForTabComplete(existing.id);
-        return existing.id;
-      }
-    } catch (_) {
-      state.workerTabId = null;
-    }
+    const oldId = state.workerTabId;
+    state.workerTabId = null;
+    await chrome.tabs.remove(oldId).catch(() => {});
   }
-  const tab = await chrome.tabs.create({ url: USESUNO_URL, active: false });
+  const freshUrl = `${USESUNO_URL}?t=${Date.now()}`;
+  const tab = await chrome.tabs.create({ url: freshUrl, active: false });
   state.workerTabId = tab.id;
   await saveState();
   await waitForTabComplete(tab.id);

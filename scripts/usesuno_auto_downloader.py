@@ -167,10 +167,12 @@ def download_one_song(
     song_id = song_url.rstrip("/").split("/")[-1]
     print(f"\n[*] Đang tải [{fmt.upper()}] (0/60 Suno quota): {song_url}", flush=True)
 
-    # 1. Navigate cleanly to usesuno.com/tools/downloader/ on our isolated tab
+    # 1. Navigate cleanly with cache-buster ?t= so Chrome ALWAYS performs a fresh load
+    # (prevents stale "What Would You Like to Do Next?" modal & "Audio SAVED" state on song 2+)
+    fresh_url = f"{USESUNO_URL}?t={int(time.time() * 1000)}"
     nav = bridge_post("/action", {
         "action": "navigate",
-        "url": USESUNO_URL,
+        "url": fresh_url,
         "profile": profile,
         "agent_id": agent_id,
         "tabId": tab_id,
@@ -354,25 +356,28 @@ def fetch_and_save_legal_pack(
     account_email: str = "",
     invoice_number: str = "",
     receipt_number: str = "",
+    skip_navigate: bool = False,
+    cached_billing: dict | None = None,
 ) -> dict:
     """Pull 100% Read-Only Suno API evidence (0/60 quota) and write the 6-file 5-Layer Legal Bundle."""
     song_id = song_url.rstrip("/").split("/")[-1]
     print(f"[*] 🛡️ Đang kéo Khung Pháp Lý 5 Lớp (0/60 lượt Suno) cho {song_id}...", flush=True)
 
-    # Navigate isolated tab to suno.com/song/<id> so Clerk session token is available
-    nav = bridge_post("/action", {
-        "action": "navigate",
-        "url": song_url,
-        "profile": profile,
-        "agent_id": agent_id,
-        "tabId": tab_id,
-        "active": False,
-        "mode": "silent",
-        "timeout": 30,
-    })
-    if nav.get("status") != "ok":
-        return {"status": "error", "error": f"Navigate suno.com failed: {nav.get('error')}"}
-    time.sleep(2.2)
+    # Navigate isolated tab to suno.com only once per batch (no cross-domain ping-pong!)
+    if not skip_navigate:
+        nav = bridge_post("/action", {
+            "action": "navigate",
+            "url": song_url,
+            "profile": profile,
+            "agent_id": agent_id,
+            "tabId": tab_id,
+            "active": False,
+            "mode": "silent",
+            "timeout": 30,
+        })
+        if nav.get("status") != "ok":
+            return {"status": "error", "error": f"Navigate suno.com failed: {nav.get('error')}"}
+        time.sleep(2.2)
 
     def suno_api(subop: str) -> dict:
         r = bridge_post("/action", {
@@ -388,11 +393,14 @@ def fetch_and_save_legal_pack(
         return (r.get("result") or {}) if isinstance(r, dict) else {}
 
     clip_res = suno_api("get_clip_full")
-    bill_res = suno_api("get_billing_info")
+    if cached_billing is not None:
+        raw_billing = cached_billing
+    else:
+        bill_res = suno_api("get_billing_info")
+        raw_billing = bill_res.get("billing") if isinstance(bill_res.get("billing"), dict) else {}
     lyr_res = suno_api("get_aligned_lyrics")
 
     raw_clip = clip_res.get("raw") if isinstance(clip_res.get("raw"), dict) else {}
-    raw_billing = bill_res.get("billing") if isinstance(bill_res.get("billing"), dict) else {}
     aligned_words = lyr_res.get("aligned_words")
     logged_in = bool(clip_res.get("ok") and raw_clip)
 
@@ -542,64 +550,101 @@ def main():
     mode_lbl = "LEGAL-ONLY" if args.legal_only else f"{args.format.upper()}{'+LEGAL' if args.with_legal else ''}"
     print(f"=== USESUNO AUTO DOWNLOADER (0/60 SUNO QUOTA) | Profile='{args.profile}' | {len(urls)} bài | Mode={mode_lbl} ===")
 
-    # Acquire isolated background tab via Omni-Browser v3.0
-    start_url = urls[0] if args.legal_only else USESUNO_URL
-    acq = bridge_post("/session/acquire", {
-        "profile": args.profile,
-        "agent_id": args.agent,
-        "mode": "silent",
-        "url": start_url,
-        "wait_timeout": 120,
-        "ttl": 240,
-    })
-    if acq.get("status") != "ok" or not acq.get("tabId"):
-        print(f"[-] Không mở được phiên tab riêng trên profile '{args.profile}': {acq.get('error')}")
-        sys.exit(1)
-
-    tab_id = acq["tabId"]
-    print(f"[+] 🔒 Đã mở tab nền riêng #{tab_id} trên profile '{acq.get('profile')}' (không đè tab đang dùng)")
-
     out_base = args.out_dir or os.path.join(args.downloads_dir, "Suno_0_Quota")
     results = []
-    try:
+
+    def acquire_fresh_tab(initial_url: str) -> int:
+        a = bridge_post("/session/acquire", {
+            "profile": args.profile,
+            "agent_id": args.agent,
+            "mode": "silent",
+            "url": initial_url,
+            "wait_timeout": 120,
+            "ttl": 300,
+        })
+        if a.get("status") != "ok" or not a.get("tabId"):
+            raise RuntimeError(f"Không mở được tab nền riêng trên '{args.profile}': {a.get('error')}")
+        return a["tabId"]
+
+    def release_tab(close_tab: bool = True) -> dict:
+        return bridge_post("/session/release", {
+            "profile": args.profile,
+            "agent_id": args.agent,
+            "close_tab": close_tab,
+            "detach": True,
+        }, timeout=15)
+
+    # PHASE 1: Open a FRESH isolated background tab per song (prevents Chrome blocking 2nd download on same tab + 0 RAM leak!)
+    if not args.legal_only:
         for idx, u in enumerate(urls, 1):
-            print(f"\n--- [{idx}/{len(urls)}] ---")
-            if args.legal_only:
-                leg = fetch_and_save_legal_pack(
-                    profile=args.profile,
-                    agent_id=args.agent,
-                    tab_id=tab_id,
-                    song_url=u,
-                    out_base_dir=out_base,
-                    channel_name=args.channel_name,
-                    account_email=args.account_email,
-                    invoice_number=args.invoice_number,
-                    receipt_number=args.receipt_number,
-                )
-                r = {
-                    "url": u,
-                    "song_id": u.rstrip("/").split("/")[-1],
-                    "status": leg.get("status", "error"),
-                    "suno_quota_used": 0,
-                    "legal": leg,
-                }
-            else:
-                r = download_one_song(
-                    profile=args.profile,
-                    agent_id=args.agent,
-                    tab_id=tab_id,
-                    song_url=u,
-                    fmt=args.format,
-                    dl_dir=args.downloads_dir,
-                    out_dir=args.out_dir,
-                    wait_sec=args.wait_sec,
-                )
-                if r.get("status") == "ok" and args.with_legal:
-                    r["legal"] = fetch_and_save_legal_pack(
+            print(f"\n--- [PHA 1 - AUDIO {idx}/{len(urls)}] ---", flush=True)
+            r = None
+            for attempt in (1, 2):
+                tid = None
+                try:
+                    tid = acquire_fresh_tab(f"{USESUNO_URL}?t={int(time.time() * 1000)}")
+                    r = download_one_song(
                         profile=args.profile,
                         agent_id=args.agent,
-                        tab_id=tab_id,
+                        tab_id=tid,
                         song_url=u,
+                        fmt=args.format,
+                        dl_dir=args.downloads_dir,
+                        out_dir=args.out_dir,
+                        wait_sec=args.wait_sec,
+                    )
+                except Exception as exc:
+                    r = {"url": u, "song_id": u.rstrip("/").split("/")[-1], "status": "error", "error": str(exc)}
+                finally:
+                    if tid is not None:
+                        release_tab(close_tab=(not args.keep_tab))
+                if r.get("status") in ("ok", "blocked_captcha"):
+                    break
+                if attempt == 1:
+                    print(f"[-] ⚠️ Lỗi lượt 1 ({r.get('error')}) -> mở tab mới thử lại...", flush=True)
+                    time.sleep(1.5)
+            if r.get("status") != "ok":
+                print(f"[-] ❌ BỎ QUA bài {idx}: {r.get('error')}", flush=True)
+            results.append(r)
+            if r.get("status") == "blocked_captcha":
+                print(f"[!] {r['error']}")
+                break
+            if idx < len(urls):
+                time.sleep(1.0)
+    else:
+        for u in urls:
+            results.append({
+                "url": u,
+                "song_id": u.rstrip("/").split("/")[-1],
+                "status": "pending_legal",
+                "suno_quota_used": 0,
+            })
+
+    # PHASE 2: Open ONE tab to suno.com and pull ALL 5-Layer Legal Packs in ~0.5s/song (0/60 quota!)
+    if args.with_legal or args.legal_only:
+        targets = [r for r in results if args.legal_only or r.get("status") == "ok"]
+        if targets:
+            print(f"\n=== [PHA 2 - KHUNG PHÁP LÝ 5 LỚP ({len(targets)} bài | 0/60 lượt Suno)] ===", flush=True)
+            suno_tid = None
+            try:
+                suno_tid = acquire_fresh_tab("https://suno.com/create")
+                time.sleep(2.5)
+                bill_r = bridge_post("/action", {
+                    "action": "suno_premier_api",
+                    "subop": "get_billing_info",
+                    "profile": args.profile,
+                    "agent_id": args.agent,
+                    "tabId": suno_tid,
+                    "mode": "silent",
+                    "timeout": 30,
+                })
+                cached_billing = ((bill_r.get("result") or {}).get("billing")) if isinstance(bill_r, dict) else None
+                for r in targets:
+                    leg = fetch_and_save_legal_pack(
+                        profile=args.profile,
+                        agent_id=args.agent,
+                        tab_id=suno_tid,
+                        song_url=r["url"],
                         out_base_dir=out_base,
                         audio_path=r.get("file_path"),
                         sha256_hex=r.get("sha256"),
@@ -608,21 +653,18 @@ def main():
                         account_email=args.account_email,
                         invoice_number=args.invoice_number,
                         receipt_number=args.receipt_number,
+                        skip_navigate=True,
+                        cached_billing=cached_billing,
                     )
-            results.append(r)
-            if r.get("status") == "blocked_captcha":
-                print(f"[!] {r['error']}")
-                break
-            if idx < len(urls):
-                time.sleep(2.0)
-    finally:
-        rel = bridge_post("/session/release", {
-            "profile": args.profile,
-            "agent_id": args.agent,
-            "close_tab": (not args.keep_tab),
-            "detach": True,
-        }, timeout=15)
-        print(f"\n[+] 🔓 Đã nhả khóa Agent '{args.agent}' (close_tab={not args.keep_tab}, detached={rel.get('detached')})")
+                    r["legal"] = leg
+                    if args.legal_only:
+                        r["status"] = leg.get("status", "error")
+            except Exception as exc:
+                print(f"[-] Lỗi Pha 2 Pháp Lý: {exc}", flush=True)
+            finally:
+                if suno_tid is not None:
+                    rel = release_tab(close_tab=(not args.keep_tab))
+                    print(f"\n[+] 🔓 Đã nhả khóa Agent '{args.agent}' (close_tab={not args.keep_tab}, detached={rel.get('detached')})")
 
     ok_cnt = sum(1 for r in results if r.get("status") == "ok")
     summary = {
