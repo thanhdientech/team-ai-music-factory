@@ -17,6 +17,7 @@ Cơ chế an toàn (Omni-Browser Controller v3.0):
 
 import argparse
 import hashlib
+import html as html_lib
 import json
 import os
 import re
@@ -343,6 +344,159 @@ def sanitize_slug(raw: str) -> str:
     return s[:80] or "suno_track"
 
 
+def build_legal_viewer_html(summary_proof: dict, dispute_letter: str, lyrics_text: str, raw_clip: dict, raw_billing: dict) -> str:
+    esc = lambda v: html_lib.escape("" if v is None else str(v), quote=True)
+    is_ok = summary_proof.get("ownership_reason") == "subscribed" and summary_proof.get("billing_active") is True
+    badge_cls = "badge-ok" if is_ok else "badge-warn"
+    badge_txt = "ĐỦ QUYỀN THƯƠNG MẠI (Suno Pro/Premier Chính Chủ)" if is_ok else "CẦN ĐĂNG NHẬP SUNO / KIỂM TRA GÓI TRẢ PHÍ"
+    dur_val = summary_proof.get("duration_sec")
+    dur_str = f"{float(dur_val):.1f} giây" if dur_val else "—"
+    sz = int(summary_proof.get("audio_file_size_bytes") or 0)
+    size_str = f"{sz / 1048576:.2f} MB ({sz:,} bytes)" if sz else "—"
+    clip_ex = json.dumps({
+        "id": raw_clip.get("id") or summary_proof.get("song_id"),
+        "title": raw_clip.get("title") or summary_proof.get("suno_title"),
+        "handle": raw_clip.get("handle") or summary_proof.get("suno_handle"),
+        "created_at": raw_clip.get("created_at") or summary_proof.get("created_at_utc"),
+        "major_model_version": raw_clip.get("major_model_version"),
+        "ownership": raw_clip.get("ownership") or summary_proof.get("ownership") or {},
+        "is_download_unlocked": raw_clip.get("is_download_unlocked"),
+    }, ensure_ascii=False, indent=2)
+    bill_ex = json.dumps({
+        "plan": raw_billing.get("plan") or {"name": summary_proof.get("billing_plan")},
+        "is_active": raw_billing.get("is_active") if "is_active" in raw_billing else summary_proof.get("billing_active"),
+        "subscription_type": raw_billing.get("subscription_type"),
+    }, ensure_ascii=False, indent=2)
+
+    return f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Hồ Sơ Pháp Lý 5 Lớp — {esc(summary_proof.get('suno_title'))}</title>
+<style>
+  :root {{ --bg:#0b1120; --card:#111827; --card2:#1e293b; --border:#263449; --text:#f1f5f9; --muted:#94a3b8; --ok:#10b981; --warn:#f59e0b; --blue:#38bdf8; }}
+  * {{ box-sizing:border-box; }}
+  body {{ margin:0; padding:24px 16px 48px; background:var(--bg); color:var(--text); font-family:"Segoe UI",system-ui,sans-serif; font-size:14px; line-height:1.55; }}
+  .wrap {{ max-width:920px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }}
+  .hero {{ background:linear-gradient(135deg,#0f172a,#111827); border:1px solid var(--border); border-radius:14px; padding:20px 22px; display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; }}
+  .hero h1 {{ margin:0 0 4px; font-size:20px; }}
+  .hero .sub {{ color:var(--muted); font-size:13px; margin:0; }}
+  .badge {{ padding:7px 12px; border-radius:999px; font-weight:700; font-size:12px; white-space:nowrap; }}
+  .badge-ok {{ background:rgba(16,185,129,.16); border:1px solid rgba(16,185,129,.5); color:#34d399; }}
+  .badge-warn {{ background:rgba(245,158,11,.16); border:1px solid rgba(245,158,11,.5); color:#fbbf24; }}
+  .actions {{ display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }}
+  .btn {{ background:var(--card2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 13px; font-size:13px; font-weight:600; cursor:pointer; }}
+  .btn-ok {{ background:var(--ok); color:#042016; border-color:var(--ok); }}
+  .card {{ background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 20px; }}
+  .card h2 {{ margin:0 0 12px; font-size:16px; color:#e0f2fe; border-bottom:1px solid var(--border); padding-bottom:8px; }}
+  .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:10px; }}
+  .kv {{ background:#070c17; border:1px solid var(--border); border-radius:8px; padding:10px 12px; }}
+  .kv .k {{ font-size:11.5px; color:var(--muted); margin-bottom:2px; }}
+  .kv .v {{ font-weight:600; word-break:break-word; }}
+  .kv a {{ color:var(--blue); text-decoration:none; }}
+  table {{ width:100%; border-collapse:collapse; font-size:13px; }}
+  th, td {{ text-align:left; padding:9px 10px; border-bottom:1px solid var(--border); vertical-align:top; }}
+  th {{ color:var(--muted); font-size:12px; background:#070c17; }}
+  code {{ background:var(--card2); padding:2px 6px; border-radius:5px; font-family:Consolas,monospace; font-size:12px; color:#cbd5e1; }}
+  .steps {{ margin:0; padding-left:20px; display:flex; flex-direction:column; gap:8px; }}
+  pre {{ margin:0; background:#070c17; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; white-space:pre-wrap; font-family:Consolas,monospace; font-size:12.5px; color:#e2e8f0; }}
+  details {{ background:#070c17; border:1px solid var(--border); border-radius:8px; padding:10px 12px; }}
+  summary {{ cursor:pointer; font-weight:600; color:var(--blue); }}
+  .toast {{ display:none; margin-left:8px; color:#34d399; font-weight:600; font-size:12.5px; }}
+  @media print {{
+    body {{ background:#fff; color:#111; padding:0; }}
+    .hero, .card, .kv, pre, details {{ background:#fff !important; color:#111 !important; border-color:#cbd5e1 !important; }}
+    .card h2 {{ color:#0f172a; }}
+    .actions {{ display:none !important; }}
+  }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="hero">
+    <div>
+      <h1>HỒ SƠ PHÁP LÝ 5 LỚP — BẢN QUYỀN NHẠC SUNO</h1>
+      <p class="sub">Bài hát: <strong>{esc(summary_proof.get('suno_title'))}</strong> · Tốn <code>0/60</code> lượt tải Suno</p>
+      <div class="actions">
+        <button class="btn btn-ok" onclick="copyDispute()">Copy Thư Kháng Cáo (Tiếng Anh)</button>
+        <button class="btn" onclick="window.print()">In / Lưu thành PDF (Ctrl+P)</button>
+        <span id="copyToast" class="toast">Đã copy vào Clipboard!</span>
+      </div>
+    </div>
+    <span class="badge {badge_cls}">{badge_txt}</span>
+  </section>
+
+  <section class="card">
+    <h2>1. Tóm tắt Chứng cứ Sở hữu Thương mại (Nhìn nhanh)</h2>
+    <div class="grid">
+      <div class="kv"><div class="k">Tên bài hát &amp; Mã UUID</div><div class="v">{esc(summary_proof.get('suno_title'))}<br/><code>{esc(summary_proof.get('song_id'))}</code></div></div>
+      <div class="kv"><div class="k">Link chính chủ trên Suno</div><div class="v"><a href="{esc(summary_proof.get('suno_url'))}" target="_blank" rel="noopener">{esc(summary_proof.get('suno_url'))}</a></div></div>
+      <div class="kv"><div class="k">Cờ bản quyền từ máy chủ Suno</div><div class="v"><code>ownership_reason = "{esc(summary_proof.get('ownership_reason'))}"</code></div></div>
+      <div class="kv"><div class="k">Gói trả phí &amp; Trạng thái</div><div class="v">{esc(summary_proof.get('billing_plan'))} · Active: <code>{esc(summary_proof.get('billing_active'))}</code></div></div>
+      <div class="kv"><div class="k">Tài khoản tạo bài (Handle)</div><div class="v">@{esc(summary_proof.get('suno_handle'))} · Model: {esc(summary_proof.get('major_model_version') or 'Suno')}</div></div>
+      <div class="kv"><div class="k">Thời gian tạo (UTC) &amp; Thời lượng</div><div class="v">{esc(summary_proof.get('created_at_utc'))} · {esc(dur_str)}</div></div>
+      <div class="kv"><div class="k">File âm thanh &amp; Dung lượng</div><div class="v">{esc(summary_proof.get('audio_file_name'))}<br/>{esc(size_str)}</div></div>
+      <div class="kv"><div class="k">Mã băm SHA-256 file âm thanh</div><div class="v"><code>{esc(summary_proof.get('audio_sha256') or '—')}</code></div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Giải thích các file trong thư mục này (File nào dùng làm gì?)</h2>
+    <table>
+      <thead><tr><th>Tên file</th><th>Ý nghĩa dễ hiểu</th><th>Khi nào cần dùng?</th></tr></thead>
+      <tbody>
+        <tr><td><code>00_HO_SO_PHAP_LY_XEM_NHANH.html</code></td><td><strong>Chính trang này</strong> — bảng tóm tắt tiếng Việt trực quan, in được ra PDF</td><td>Mở xem nhanh hoặc bấm <code>Ctrl+P</code> lưu PDF gửi kèm khi kháng cáo</td></tr>
+        <tr><td><code>01_raw_clip_metadata.json</code></td><td>Dữ liệu gốc máy chủ Suno chứng minh bài này do tài khoản trả phí tạo (<code>ownership_reason: "subscribed"</code>)</td><td>Bằng chứng kỹ thuật gốc khi YouTube / đối tác yêu cầu đối chiếu ID</td></tr>
+        <tr><td><code>02_raw_billing_snapshot.json</code></td><td>Xác nhận gói <code>Pro/Premier</code> đang hoạt động tại thời điểm lưu hồ sơ</td><td>Chứng minh không tạo bằng gói Free (gói Free không có quyền thương mại)</td></tr>
+        <tr><td><code>03_aligned_lyrics.json</code></td><td>Lời bài hát khớp từng mili-giây (tự xuất nếu bài có giọng hát)</td><td>Nạp vào tool dựng phụ đề ASS karaoke chuẩn 99%</td></tr>
+        <tr><td><code>04_HUMAN_LYRICS_ORIGINAL.txt</code></td><td>Bản ghi lời bài hát gốc + dấu thời gian tạo</td><td>Chứng minh quyền tác giả phần ca từ do con người sáng tác</td></tr>
+        <tr><td><code>06_CONTENT_ID_DISPUTE_READY_EN.txt</code></td><td>Thư kháng cáo YouTube Content ID viết sẵn bằng tiếng Anh</td><td>Copy dán thẳng vào khung giải trình khi bị nhận nhầm bản quyền</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>3. Hướng dẫn 4 bước xử lý KHI BỊ YOUTUBE ĐÁNH BẢN QUYỀN / CONTENT ID</h2>
+    <ol class="steps">
+      <li>Mở <strong>YouTube Studio → Nội dung → Bản quyền (Copyright)</strong> → chọn <strong>Hành động → Tranh chấp (Dispute)</strong>.</li>
+      <li>Chọn lý do: <strong>"Giấy phép / Quyền thương mại" (License / Commercial Rights)</strong> — xác nhận bạn có toàn quyền thương mại từ gói Suno Pro/Premier.</li>
+      <li>Bấm nút xanh <strong>"Copy Thư Kháng Cáo (Tiếng Anh)"</strong> ở đầu trang này rồi dán thẳng vào ô lý do tranh chấp (nhớ kiểm tra Tên Kênh / Số Hóa Đơn trước khi gửi).</li>
+      <li>Nếu YouTube yêu cầu nộp thêm chứng từ: đính kèm <strong>PDF hóa đơn Stripe Suno</strong> (<code>Invoice-*.pdf</code> + <code>Receipt-*.pdf</code>) và bản PDF in từ trang này. <em>Lưu ý phòng tránh: luôn bật "Nội dung AI = Có" trên YouTube Studio và <strong>BỎ TÍCH YouTube Content ID</strong> khi phân phối nhạc lên Spotify/TikTok qua RouteNote/DistroKid!</em></li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>4. Thư Kháng Cáo Tiếng Anh Điền Sẵn (Copy Dán Thẳng)</h2>
+    <pre id="disputeText">{esc(dispute_letter)}</pre>
+  </section>
+
+  <section class="card">
+    <h2>5. Lời Bài Hát Gốc &amp; Dữ Liệu Kỹ Thuật Đối Chiếu</h2>
+    <details open>
+      <summary>Xem Lời Bài Hát Gốc (HUMAN_LYRICS_ORIGINAL)</summary>
+      <pre style="margin-top:8px">{esc(lyrics_text)}</pre>
+    </details>
+    <details style="margin-top:10px">
+      <summary>Xem trích đoạn JSON máy chủ Suno (Ownership &amp; Billing)</summary>
+      <pre style="margin-top:8px">{esc(clip_ex)}\n\n{esc(bill_ex)}</pre>
+    </details>
+  </section>
+</div>
+<script>
+function copyDispute() {{
+  const txt = document.getElementById("disputeText").innerText;
+  navigator.clipboard.writeText(txt).then(() => {{
+    const t = document.getElementById("copyToast");
+    t.style.display = "inline";
+    setTimeout(() => {{ t.style.display = "none"; }}, 2500);
+  }});
+}}
+</script>
+</body>
+</html>"""
+
+
 def fetch_and_save_legal_pack(
     profile: str,
     agent_id: str,
@@ -507,6 +661,9 @@ def fetch_and_save_legal_pack(
     p6 = legal_dir / "06_CONTENT_ID_DISPUTE_READY_EN.txt"
     p6.write_text(dispute_letter, encoding="utf-8")
     saved_files.append(p6.name)
+    p0 = legal_dir / "00_HO_SO_PHAP_LY_XEM_NHANH.html"
+    p0.write_text(build_legal_viewer_html(summary_proof, dispute_letter, lyrics_text, raw_clip, raw_billing), encoding="utf-8")
+    saved_files.insert(0, p0.name)
 
     print(f"[+] 🛡️ ĐÃ LƯU PHÁP LÝ 5 LỚP ({len(saved_files)} file | own={ownership_reason} | plan={billing_plan}): {legal_dir}", flush=True)
     return {

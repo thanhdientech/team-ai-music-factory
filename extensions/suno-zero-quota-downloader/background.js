@@ -382,6 +382,178 @@ async function fetchSunoReadOnlyEvidence(songId, songUrl) {
   }
 }
 
+function escapeHtml(str) {
+  return String(str == null ? "" : str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildLegalViewerHtml(summaryProof, disputeLetter, lyricsText, rawClip, rawBilling, savedFiles) {
+  const isVerified = summaryProof.ownership_reason === "subscribed" && summaryProof.billing_active === true;
+  const badgeClass = isVerified ? "badge-ok" : "badge-warn";
+  const badgeText = isVerified
+    ? "ĐỦ QUYỀN THƯƠNG MẠI (Suno Pro/Premier Chính Chủ)"
+    : "CẦN ĐĂNG NHẬP SUNO / KIỂM TRA GÓI TRẢ PHÍ";
+  const durStr = summaryProof.duration_sec ? `${Number(summaryProof.duration_sec).toFixed(1)} giây` : "—";
+  const sizeStr = summaryProof.audio_file_size_bytes
+    ? `${(summaryProof.audio_file_size_bytes / 1048576).toFixed(2)} MB (${summaryProof.audio_file_size_bytes.toLocaleString("en-US")} bytes)`
+    : "—";
+  const clipExcerpt = JSON.stringify(
+    {
+      id: rawClip.id || summaryProof.song_id,
+      title: rawClip.title || summaryProof.suno_title,
+      handle: rawClip.handle || summaryProof.suno_handle,
+      created_at: rawClip.created_at || summaryProof.created_at_utc,
+      major_model_version: rawClip.major_model_version || null,
+      ownership: rawClip.ownership || summaryProof.ownership || {},
+      is_download_unlocked: rawClip.is_download_unlocked,
+    },
+    null,
+    2
+  );
+  const billExcerpt = JSON.stringify(
+    {
+      plan: rawBilling.plan || { name: summaryProof.billing_plan },
+      is_active: rawBilling.is_active != null ? rawBilling.is_active : summaryProof.billing_active,
+      subscription_type: rawBilling.subscription_type || null,
+    },
+    null,
+    2
+  );
+
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Hồ Sơ Pháp Lý 5 Lớp — ${escapeHtml(summaryProof.suno_title)}</title>
+<style>
+  :root { --bg:#0b1120; --card:#111827; --card2:#1e293b; --border:#263449; --text:#f1f5f9; --muted:#94a3b8; --ok:#10b981; --warn:#f59e0b; --blue:#38bdf8; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 16px 48px; background:var(--bg); color:var(--text); font-family:"Segoe UI",system-ui,sans-serif; font-size:14px; line-height:1.55; }
+  .wrap { max-width:920px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
+  .hero { background:linear-gradient(135deg,#0f172a,#111827); border:1px solid var(--border); border-radius:14px; padding:20px 22px; display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; }
+  .hero h1 { margin:0 0 4px; font-size:20px; }
+  .hero .sub { color:var(--muted); font-size:13px; margin:0; }
+  .badge { padding:7px 12px; border-radius:999px; font-weight:700; font-size:12px; white-space:nowrap; }
+  .badge-ok { background:rgba(16,185,129,.16); border:1px solid rgba(16,185,129,.5); color:#34d399; }
+  .badge-warn { background:rgba(245,158,11,.16); border:1px solid rgba(245,158,11,.5); color:#fbbf24; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .btn { background:var(--card2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 13px; font-size:13px; font-weight:600; cursor:pointer; }
+  .btn-ok { background:var(--ok); color:#042016; border-color:var(--ok); }
+  .btn:hover { filter:brightness(1.08); }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 20px; }
+  .card h2 { margin:0 0 12px; font-size:16px; color:#e0f2fe; border-bottom:1px solid var(--border); padding-bottom:8px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:10px; }
+  .kv { background:#070c17; border:1px solid var(--border); border-radius:8px; padding:10px 12px; }
+  .kv .k { font-size:11.5px; color:var(--muted); margin-bottom:2px; }
+  .kv .v { font-weight:600; word-break:break-word; }
+  .kv a { color:var(--blue); text-decoration:none; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-size:12px; background:#070c17; }
+  code { background:var(--card2); padding:2px 6px; border-radius:5px; font-family:Consolas,monospace; font-size:12px; color:#cbd5e1; }
+  .steps { margin:0; padding-left:20px; display:flex; flex-direction:column; gap:8px; }
+  pre { margin:0; background:#070c17; border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; white-space:pre-wrap; font-family:Consolas,monospace; font-size:12.5px; color:#e2e8f0; }
+  details { background:#070c17; border:1px solid var(--border); border-radius:8px; padding:10px 12px; }
+  summary { cursor:pointer; font-weight:600; color:var(--blue); }
+  .toast { display:none; margin-left:8px; color:#34d399; font-weight:600; font-size:12.5px; }
+  @media print {
+    body { background:#fff; color:#111; padding:0; }
+    .hero, .card, .kv, pre, details { background:#fff !important; color:#111 !important; border-color:#cbd5e1 !important; }
+    .card h2 { color:#0f172a; }
+    .actions { display:none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="hero">
+    <div>
+      <h1>HỒ SƠ PHÁP LÝ 5 LỚP — BẢN QUYỀN NHẠC SUNO</h1>
+      <p class="sub">Bài hát: <strong>${escapeHtml(summaryProof.suno_title)}</strong> · Tốn <code>0/60</code> lượt tải Suno</p>
+      <div class="actions">
+        <button class="btn btn-ok" onclick="copyDispute()">Copy Thư Kháng Cáo (Tiếng Anh)</button>
+        <button class="btn" onclick="window.print()">In / Lưu thành PDF (Ctrl+P)</button>
+        <span id="copyToast" class="toast">Đã copy vào Clipboard!</span>
+      </div>
+    </div>
+    <span class="badge ${badgeClass}">${badgeText}</span>
+  </section>
+
+  <section class="card">
+    <h2>1. Tóm tắt Chứng cứ Sở hữu Thương mại (Nhìn nhanh)</h2>
+    <div class="grid">
+      <div class="kv"><div class="k">Tên bài hát &amp; Mã UUID</div><div class="v">${escapeHtml(summaryProof.suno_title)}<br/><code>${escapeHtml(summaryProof.song_id)}</code></div></div>
+      <div class="kv"><div class="k">Link chính chủ trên Suno</div><div class="v"><a href="${escapeHtml(summaryProof.suno_url)}" target="_blank" rel="noopener">${escapeHtml(summaryProof.suno_url)}</a></div></div>
+      <div class="kv"><div class="k">Cờ bản quyền từ máy chủ Suno</div><div class="v"><code>ownership_reason = "${escapeHtml(summaryProof.ownership_reason)}"</code></div></div>
+      <div class="kv"><div class="k">Gói trả phí &amp; Trạng thái</div><div class="v">${escapeHtml(summaryProof.billing_plan)} · Active: <code>${escapeHtml(String(summaryProof.billing_active))}</code></div></div>
+      <div class="kv"><div class="k">Tài khoản tạo bài (Handle)</div><div class="v">@${escapeHtml(summaryProof.suno_handle)} · Model: ${escapeHtml(summaryProof.major_model_version || "Suno")}</div></div>
+      <div class="kv"><div class="k">Thời gian tạo (UTC) &amp; Thời lượng</div><div class="v">${escapeHtml(summaryProof.created_at_utc)} · ${escapeHtml(durStr)}</div></div>
+      <div class="kv"><div class="k">File âm thanh &amp; Dung lượng</div><div class="v">${escapeHtml(summaryProof.audio_file_name)}<br/>${escapeHtml(sizeStr)}</div></div>
+      <div class="kv"><div class="k">Hóa đơn / Kênh sở hữu</div><div class="v">${escapeHtml(summaryProof.channel_name)}<br/>Invoice: ${escapeHtml(summaryProof.invoice_number)} · Receipt: ${escapeHtml(summaryProof.receipt_number)}</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Giải thích các file trong thư mục này (File nào dùng làm gì?)</h2>
+    <table>
+      <thead><tr><th>Tên file</th><th>Ý nghĩa dễ hiểu</th><th>Khi nào cần dùng?</th></tr></thead>
+      <tbody>
+        <tr><td><code>00_HO_SO_PHAP_LY_XEM_NHANH.html</code></td><td><strong>Chính trang này</strong> — bảng tóm tắt tiếng Việt trực quan, in được ra PDF</td><td>Mở xem nhanh hoặc bấm <code>Ctrl+P</code> lưu PDF gửi kèm khi kháng cáo</td></tr>
+        <tr><td><code>01_raw_clip_metadata.json</code></td><td>Dữ liệu gốc máy chủ Suno chứng minh bài này do tài khoản trả phí tạo (<code>ownership_reason: "subscribed"</code>)</td><td>Bằng chứng kỹ thuật gốc khi YouTube / đối tác yêu cầu đối chiếu ID</td></tr>
+        <tr><td><code>02_raw_billing_snapshot.json</code></td><td>Xác nhận gói <code>Pro/Premier</code> đang hoạt động tại thời điểm lưu hồ sơ</td><td>Chứng minh không tạo bằng gói Free (gói Free không có quyền thương mại)</td></tr>
+        <tr><td><code>03_aligned_lyrics.json</code></td><td>Lời bài hát khớp từng mili-giây (tự xuất nếu bài có giọng hát)</td><td>Nạp vào tool dựng phụ đề ASS karaoke chuẩn 99%</td></tr>
+        <tr><td><code>04_HUMAN_LYRICS_ORIGINAL.txt</code></td><td>Bản ghi lời bài hát gốc + dấu thời gian tạo</td><td>Chứng minh quyền tác giả phần ca từ do con người sáng tác</td></tr>
+        <tr><td><code>06_CONTENT_ID_DISPUTE_READY_EN.txt</code></td><td>Thư kháng cáo YouTube Content ID viết sẵn bằng tiếng Anh</td><td>Copy dán thẳng vào khung giải trình khi bị nhận nhầm bản quyền</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>3. Hướng dẫn 4 bước xử lý KHI BỊ YOUTUBE ĐÁNH BẢN QUYỀN / CONTENT ID</h2>
+    <ol class="steps">
+      <li>Mở <strong>YouTube Studio → Nội dung → Bản quyền (Copyright)</strong> → chọn <strong>Hành động → Tranh chấp (Dispute)</strong>.</li>
+      <li>Chọn lý do: <strong>"Giấy phép / Quyền thương mại" (License / Commercial Rights)</strong> — xác nhận bạn có toàn quyền thương mại từ gói Suno Pro/Premier.</li>
+      <li>Bấm nút xanh <strong>"Copy Thư Kháng Cáo (Tiếng Anh)"</strong> ở đầu trang này rồi dán thẳng vào ô lý do tranh chấp (nhớ thay lại Tên Kênh / Số Hóa Đơn nếu chưa điền sẵn).</li>
+      <li>Nếu YouTube yêu cầu nộp thêm chứng từ: đính kèm <strong>PDF hóa đơn Stripe Suno</strong> (<code>Invoice-*.pdf</code> + <code>Receipt-*.pdf</code>) và bản PDF in từ trang này. <em>Lưu ý phòng tránh: luôn bật "Nội dung AI = Có" trên YouTube Studio và <strong>BỎ TÍCH YouTube Content ID</strong> khi phân phối nhạc lên Spotify/TikTok qua RouteNote/DistroKid!</em></li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>4. Thư Kháng Cáo Tiếng Anh Điền Sẵn (Copy Dán Thẳng)</h2>
+    <pre id="disputeText">${escapeHtml(disputeLetter)}</pre>
+  </section>
+
+  <section class="card">
+    <h2>5. Lời Bài Hát Gốc &amp; Dữ Liệu Kỹ Thuật Đối Chiếu</h2>
+    <details open>
+      <summary>Xem Lời Bài Hát Gốc (HUMAN_LYRICS_ORIGINAL)</summary>
+      <pre style="margin-top:8px">${escapeHtml(lyricsText)}</pre>
+    </details>
+    <details style="margin-top:10px">
+      <summary>Xem trích đoạn JSON máy chủ Suno (Ownership &amp; Billing)</summary>
+      <pre style="margin-top:8px">${escapeHtml(clipExcerpt)}\n\n${escapeHtml(billExcerpt)}</pre>
+    </details>
+  </section>
+</div>
+<script>
+function copyDispute() {
+  const txt = document.getElementById("disputeText").innerText;
+  navigator.clipboard.writeText(txt).then(() => {
+    const t = document.getElementById("copyToast");
+    t.style.display = "inline";
+    setTimeout(() => { t.style.display = "none"; }, 2500);
+  });
+}
+</script>
+</body>
+</html>`;
+}
+
 async function exportLegalPackForItem(item) {
   const songId = item.songId;
   addLog(`Đang kéo Hồ Sơ Pháp Lý 5 Lớp (0 lượt Suno) cho ${songId}...`);
@@ -501,6 +673,9 @@ async function exportLegalPackForItem(item) {
     await saveTextFileViaDownloads(`${legalBaseDir}/05_LEGAL_SUMMARY_PROOF.json`, JSON.stringify(summaryProof, null, 2), "application/json");
     savedCount++;
     await saveTextFileViaDownloads(`${legalBaseDir}/06_CONTENT_ID_DISPUTE_READY_EN.txt`, disputeLetter, "text/plain");
+    savedCount++;
+    const viewerHtml = buildLegalViewerHtml(summaryProof, disputeLetter, lyricsText, rawClip, rawBilling, []);
+    await saveTextFileViaDownloads(`${legalBaseDir}/00_HO_SO_PHAP_LY_XEM_NHANH.html`, viewerHtml, "text/html");
     savedCount++;
 
     item.legalFiles = savedCount;

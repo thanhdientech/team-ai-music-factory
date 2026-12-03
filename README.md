@@ -50,7 +50,8 @@
 4. Bấm **`Tải Nhạc + Pháp Lý`** *(hoặc bấm nút **`Pháp lý`** nếu bạn đã có file nhạc và chỉ muốn xuất riêng bộ hồ sơ pháp lý)*.
 5. **Kết quả lưu gọn trong `Downloads/Suno_0_Quota/`:**
    - File âm thanh đã tự xóa hậu tố `" - usesuno.com"`.
-   - Thư mục **`legal_evidence/<TenBai>_<id>/`** chứa đủ bộ pháp lý 5 lớp:
+   - Thư mục **`legal_evidence/<TenBai>_<id>/`** chứa đủ bộ pháp lý 5 lớp **+ trang HTML xem nhanh tiếng Việt**:
+     - **`00_HO_SO_PHAP_LY_XEM_NHANH.html`** *(⭐ Nhấp đúp mở xem trực quan tiếng Việt: con dấu Đủ Quyền Thương Mại, giải thích từng file, hướng dẫn 4 bước kháng cáo YouTube, nút 1-Click Copy Thư Kháng Cáo EN & In PDF `Ctrl+P`!)*
      - `01_raw_clip_metadata.json` *(JSON máy chủ Suno xác nhận `ownership_reason = "subscribed"`)*
      - `02_raw_billing_snapshot.json` *(Xác nhận gói Suno Pro/Premier đang `is_active = true`)*
      - `03_aligned_lyrics.json` *(Lời bài hát khớp từng mili-giây nếu bài có vocal)*

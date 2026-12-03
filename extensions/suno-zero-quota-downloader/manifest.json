@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Suno 0-Quota Downloader (Team 17)",
   "short_name": "Suno 0-Quota",
-  "version": "1.4.0",
-  "description": "Tải nhạc Suno 0/60 lượt (WAV/Original/MP3) + tải kèm bộ Hồ Sơ Pháp Lý 5 Lớp (JSON ownership, billing, aligned lyrics, thư kháng cáo).",
+  "version": "1.5.0",
+  "description": "Tải nhạc Suno 0/60 lượt (WAV/Original/MP3) + xuất Bộ Pháp Lý 5 Lớp kèm trang HTML xem nhanh & nút Copy Thư Kháng Cáo.",
   "permissions": [
     "tabs",
     "storage",
