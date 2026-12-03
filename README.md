@@ -17,18 +17,18 @@
 | 🤖 **Hướng dẫn tạo Team Subagent** | [`references/03_HUONG_DAN_TAO_TEAM_ANTIGRAVITY_SUBAGENT.md`](references/03_HUONG_DAN_TAO_TEAM_ANTIGRAVITY_SUBAGENT.md) | Cấu trúc Plugin Team Antigravity, cài đặt 1-click & cách tự viết thêm Subagent mới |
 | ⚖️ **Chống Bịa Đặt & iFixAi Audit** | [`references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md`](references/04_CHONG_BIA_DAT_VA_IFIXAI_AUDIT.md) | Quy trình 5 Chốt Chặn chống ảo giác + Kiểm toán độc lập 5 Trụ Cột iFixAi (P1–P5, Grade A–F) |
 | 🎙️ **Bẻ Chất Giọng & Edit Zero-OOM (v1.2)** | [`references/05_KY_THUAT_BE_GIONG_VA_EDIT_ZERO_OOM.md`](references/05_KY_THUAT_BE_GIONG_VA_EDIT_ZERO_OOM.md) | Thoát giọng Suno đại trà (Mẫu A Nữ trầm khàn, Mẫu B Cổ Phong, Mẫu C Song ca Nam–Nữ), 5 bối cảnh & render `<200MB RAM` |
-| 🛡️ **Tải 0-Quota Qua Tool Thứ 3 (v1.3)** | [`references/06_QUY_CHE_SUNO_0_LUOT_TAI_CHO_CAC_TEAM.md`](references/06_QUY_CHE_SUNO_0_LUOT_TAI_CHO_CAC_TEAM.md) | Bảo vệ hạn mức `60 lượt/tháng`: Chrome Extension 1-Click + CLI `usesuno_auto_downloader.py` + chi tiết 7 bước bấm (`0` lượt Suno) → `--attach-external-audio` |
-| 🔌 **Chrome Extension Tải 0-Quota (MỚI v1.3)** | [`extensions/suno-zero-quota-downloader/`](extensions/suno-zero-quota-downloader/) | Tiện ích Chrome MV3 độc lập **không cần cài Python**: quét link từ tab Suno, nạp `.txt`, tải hàng loạt WAV/Original/MP3 & tự xóa hậu tố `- usesuno.com` |
+| 🛡️ **Tải 0-Quota + Pháp Lý 5 Lớp (v1.4)** | [`references/06_QUY_CHE_SUNO_0_LUOT_TAI_CHO_CAC_TEAM.md`](references/06_QUY_CHE_SUNO_0_LUOT_TAI_CHO_CAC_TEAM.md) | Bảo vệ hạn mức `60 lượt/tháng`: Chrome Extension 1-Click + CLI `usesuno_auto_downloader.py --with-legal` + chi tiết 7 bước bấm (`0` lượt Suno) |
+| 🔌 **Chrome Extension Tải Nhạc + Pháp Lý (v1.4)** | [`extensions/suno-zero-quota-downloader/`](extensions/suno-zero-quota-downloader/) | Tiện ích Chrome MV3 độc lập **không cần cài Python**: quét link Suno, tải hàng loạt WAV/Original/MP3 + tự xuất trọn bộ **Khung Pháp Lý 5 Lớp** |
 | ✍️ **Hồ Sơ Dấu Ấn Con Người** | [`templates/HUMAN_CREATIVE_PROOF.example.md`](templates/HUMAN_CREATIVE_PROOF.example.md) | Mẫu 5 điểm chạm thật (~10 phút/tập) chứng minh yếu tố con người cho YouTube YPP |
 
 ---
 
-## 🔌 CHROME EXTENSION TẢI NHẠC SUNO 0-QUOTA (1-CLICK — KHÔNG CẦN CÀI PYTHON!)
+## 🔌 CHROME EXTENSION TẢI NHẠC SUNO 0-QUOTA + KHUNG PHÁP LÝ 5 LỚP (1-CLICK — KHÔNG CẦN PYTHON!)
 
-> Dành cho mọi thành viên trong team dùng chung tài khoản **Suno Pro/Premier** (`60 lượt tải/tháng`): tải **WAV 48kHz Lossless / Original (.m4a) / MP3** trực tiếp trên Chrome qua `usesuno.com/tools/downloader/` mà **tốn đúng `0/60` lượt tải Suno**, vẫn giữ nguyên quyền sở hữu thương mại (`ownership_reason = "subscribed"`) của bài hát đã tạo!
+> Dành cho mọi thành viên trong team dùng chung tài khoản **Suno Pro/Premier** (`60 lượt tải/tháng`): tải **WAV 48kHz Lossless / Original (.m4a) / MP3** qua `usesuno.com/tools/downloader/` **VÀ TỰ ĐỘNG XUẤT KÈM TRỌN BỘ KHUNG PHÁP LÝ 5 LỚP** từ Suno Read-Only API mà **tốn đúng `0/60` lượt tải Suno**!
 
 <p align="center">
-  <img src="docs/demo_extension_popup.png" alt="Giao diện Chrome Extension Suno 0-Quota Downloader" width="380" />
+  <img src="docs/demo_extension_popup.png" alt="Giao diện Chrome Extension Suno 0-Quota Downloader v1.4" width="380" />
 </p>
 
 ### Cách cài đặt trong 30 giây (Windows / macOS / Linux)
@@ -37,21 +37,27 @@
 3. Bật công tắc **Developer mode** (*Chế độ dành cho nhà phát triển*) ở góc trên bên phải.
 4. Bấm **Load unpacked** (*Tải tiện ích đã giải nén*) → chọn đúng thư mục:
    `team-ai-music-factory/extensions/suno-zero-quota-downloader`
+   *(Nếu đã cài bản `v1.0` trước đó: chỉ cần bấm nút **Reload ↻** ngay trên thẻ Extension).*
 5. Bấm biểu tượng mảnh ghép Extensions góc phải Chrome → **Ghim (Pin)** **Suno 0-Quota Downloader**.
 
-### Cách sử dụng Extension
-1. **Đưa danh sách link bài hát vào Extension** (chọn 1 trong 3 cách):
+### Cách sử dụng Extension (Nhạc + Khung Pháp Lý 5 Lớp trong 1 lần bấm)
+1. **Đăng nhập sẵn Suno Pro/Premier trên Chrome đó** để Extension đọc API chỉ đọc (`0/60` lượt tải) lấy bằng chứng sở hữu chính chủ.
+2. **Đưa danh sách link bài hát vào Extension** (chọn 1 trong 3 cách):
    - **Quét tab Suno:** Mở trang Workspace / Library trên `https://suno.com` → mở Extension → bấm **`Quét tab Suno`** để tự gom toàn bộ link đang hiển thị.
-   - **Nạp file `.txt`:** Bấm **`Nạp .txt`** chọn file `LINK_TAI_NHAC_0_QUOTA.txt` (xuất tự động từ `suno_vocal_batch.py --metadata-only`).
+   - **Nạp file `.txt`:** Bấm **`Nạp .txt`** chọn file `LINK_TAI_NHAC_0_QUOTA.txt`.
    - **Dán thủ công:** Dán 1 hoặc nhiều link `https://suno.com/song/<id>` (mỗi dòng 1 link).
-2. **Chọn định dạng tải:**
-   - **`WAV (48kHz Lossless)`**: chất lượng không nén phòng thu (`~35 MB/bài`, tốt nhất để dựng MV YouTube).
-   - **`Original (.m4a)`**: giữ nguyên luồng Opus 48kHz gốc (`~3 MB/bài`, nhanh & nhẹ nhất cho BGM/Reels).
-   - **`MP3`**: tương thích mọi thiết bị, nhúng sẵn tiêu đề/lời/ảnh bìa.
-3. **Đặt tên thư mục con trong `Downloads`** (mặc định: `Suno_0_Quota`) → bấm **`Bắt đầu tải (0 lượt Suno)`**.
-4. **Cơ chế tự động an toàn:**
-   - Tự chạy tuần tự từng bài trên tab nền riêng (không đè tab bạn đang làm việc), tự xử lý hộp thoại lần đầu `Before You Download` (`Skip this notice next time` → `Continue download`), tự xóa hậu tố `" - usesuno.com"` khỏi tên file và tự đóng tab nền khi xong cả hàng đợi.
-   - **Tôn trọng ranh giới CAPTCHA:** Nếu `usesuno.com` hiện xác minh người thật (CAPTCHA/Turnstile), Extension tự bật tab đó lên và tạm dừng báo người dùng tự tick xác minh rồi bấm **`Tiếp tục`** (tuyệt đối không vượt CAPTCHA).
+3. **Chọn định dạng (`WAV 48kHz` / `Original .m4a` / `MP3`) & giữ tích `☑ Tải kèm Khung Pháp Lý 5 Lớp (0 lượt Suno)`** *(có thể bấm mở mục tùy chọn để lưu sẵn Tên Kênh, Email Suno, Số Hóa Đơn / Biên Lai cục bộ trên máy bạn)*.
+4. Bấm **`Tải Nhạc + Pháp Lý`** *(hoặc bấm nút **`Pháp lý`** nếu bạn đã có file nhạc và chỉ muốn xuất riêng bộ hồ sơ pháp lý)*.
+5. **Kết quả lưu gọn trong `Downloads/Suno_0_Quota/`:**
+   - File âm thanh đã tự xóa hậu tố `" - usesuno.com"`.
+   - Thư mục **`legal_evidence/<TenBai>_<id>/`** chứa đủ bộ pháp lý 5 lớp:
+     - `01_raw_clip_metadata.json` *(JSON máy chủ Suno xác nhận `ownership_reason = "subscribed"`)*
+     - `02_raw_billing_snapshot.json` *(Xác nhận gói Suno Pro/Premier đang `is_active = true`)*
+     - `03_aligned_lyrics.json` *(Lời bài hát khớp từng mili-giây nếu bài có vocal)*
+     - `04_HUMAN_LYRICS_ORIGINAL.txt` *(Bản ghi lời bài hát gốc + dấu thời gian UTC)*
+     - `05_LEGAL_SUMMARY_PROOF.json` *(Hồ sơ pháp lý tổng hợp đầy đủ)*
+     - `06_CONTENT_ID_DISPUTE_READY_EN.txt` *(Thư kháng cáo YouTube Content ID tiếng Anh điền sẵn)*
+   - **Tôn trọng ranh giới CAPTCHA:** Nếu `usesuno.com` hiện xác minh người thật, Extension tự bật tab đó lên & tạm dừng chờ bạn tick tay rồi bấm **`Tiếp tục`** (tuyệt đối không vượt CAPTCHA).
 
 > *(Chi tiết 7 bước bấm chuột / Selector DOM chuẩn & lệnh CLI `scripts/usesuno_auto_downloader.py` cho máy render tự động xem tại [`references/06_QUY_CHE_SUNO_0_LUOT_TAI_CHO_CAC_TEAM.md`](references/06_QUY_CHE_SUNO_0_LUOT_TAI_CHO_CAC_TEAM.md)).*
 

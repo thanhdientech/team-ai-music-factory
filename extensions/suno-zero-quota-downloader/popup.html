@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Suno 0-Quota Downloader</title>
+  <title>Suno 0-Quota Downloader + Pháp Lý 5 Lớp</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -19,7 +19,7 @@
         </div>
         <div>
           <h1>Suno 0-Quota Downloader</h1>
-          <p class="subtitle">Team 17 · Tải ngoài qua usesuno.com</p>
+          <p class="subtitle">Team 17 · Nhạc 0 lượt + Pháp Lý 5 Lớp</p>
         </div>
       </div>
       <span class="quota-badge">0/60 LƯỢT</span>
@@ -55,7 +55,7 @@
           <button id="btnClear" class="btn-chip btn-chip-ghost" title="Xóa ô nhập">Xóa</button>
         </div>
       </div>
-      <textarea id="linksInput" rows="4" placeholder="Dán 1 hoặc nhiều link Suno (mỗi dòng 1 link):&#10;https://suno.com/song/1b843372-c5b9-4bd2-b687-df2dbdce0f34"></textarea>
+      <textarea id="linksInput" rows="3" placeholder="Dán 1 hoặc nhiều link Suno (mỗi dòng 1 link):&#10;https://suno.com/song/a3906978-7d33-47b7-bb4d-1db59d512045"></textarea>
     </section>
 
     <section class="card settings-grid">
@@ -82,17 +82,42 @@
           <label for="subfolderInput" class="section-label">Thư mục con trong Downloads</label>
           <input id="subfolderInput" type="text" value="Suno_0_Quota" placeholder="VD: Suno_0_Quota" />
         </div>
-        <label class="checkbox-inline" title="Tự đóng tab nền usesuno.com sau khi tải xong cả danh sách">
+        <label class="checkbox-inline" title="Tự đóng tab nền sau khi tải xong cả danh sách">
           <input id="chkCloseTab" type="checkbox" checked />
-          <span>Tự đóng tab nền</span>
+          <span>Tự đóng tab</span>
         </label>
+      </div>
+
+      <div class="legal-box">
+        <label class="checkbox-legal">
+          <input id="chkLegalPack" type="checkbox" checked />
+          <div>
+            <strong>Tải kèm Khung Pháp Lý 5 Lớp (0 lượt Suno)</strong>
+            <span>Lưu JSON ownership, billing, aligned lyrics, lời gốc &amp; thư kháng cáo EN</span>
+          </div>
+        </label>
+
+        <details id="legalDetails" class="legal-details">
+          <summary>Điền sẵn Chủ Kênh / Số Hóa Đơn Suno (tùy chọn)</summary>
+          <div class="legal-grid">
+            <input id="metaChannel" type="text" placeholder="Tên kênh YouTube / Facebook" />
+            <input id="metaEmail" type="text" placeholder="Email tài khoản Suno trả phí" />
+            <input id="metaInvoice" type="text" placeholder="Số Hóa Đơn (Invoice #)" />
+            <input id="metaReceipt" type="text" placeholder="Số Biên Lai (Receipt #)" />
+          </div>
+          <p class="legal-hint">Thông tin chỉ lưu cục bộ trên Chrome máy bạn để điền sẵn vào thư kháng cáo Content ID.</p>
+        </details>
       </div>
     </section>
 
     <div class="primary-actions">
       <button id="btnStart" class="btn-primary">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span id="btnStartLabel">Bắt đầu tải (0 lượt Suno)</span>
+        <span id="btnStartLabel">Tải Nhạc + Pháp Lý</span>
+      </button>
+      <button id="btnLegalOnly" class="btn-secondary" title="Chỉ tải bộ Khung Pháp Lý 5 Lớp (không tải lại file nhạc)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        Pháp lý
       </button>
       <button id="btnResume" class="btn-warn hidden">Tiếp tục</button>
       <button id="btnStop" class="btn-danger hidden">Dừng</button>
@@ -113,7 +138,7 @@
     </section>
 
     <footer class="footer">
-      <span>Tự xóa hậu tố <code>- usesuno.com</code> · Không tốn quota 60 lượt/tháng</span>
+      <span>Xóa hậu tố <code>- usesuno.com</code> · Kéo API chỉ đọc (<code>0/60</code> lượt Suno)</span>
     </footer>
   </div>
   <script src="popup.js"></script>

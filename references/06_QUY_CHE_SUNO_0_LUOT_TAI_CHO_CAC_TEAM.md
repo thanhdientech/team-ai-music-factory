@@ -55,22 +55,29 @@
 
 ### Bước 3 — Tải file âm thanh ngoài (`0` lượt tải nhóm — Đã kiểm chứng thực tế!)
 
-#### Cách 0 ⭐ (Dễ nhất cho cả team 7–8 người — Chrome Extension 1-Click, KHÔNG cần cài Python!)
-Cả team chỉ cần cài **Chrome Extension `Suno 0-Quota Downloader (Team 17)`** (tại ``extensions/suno-zero-quota-downloader/` (trong repo này)` hoặc thư mục nguồn `extensions/suno-zero-quota-downloader/`):
-1. Giải nén file `.zip` ra 1 thư mục cố định → mở `chrome://extensions/` → bật **Developer mode** → bấm **Load unpacked** chọn thư mục vừa giải nén.
-2. Mở Popup Extension → bấm **Quét tab Suno** (tự lấy link trên trang `suno.com` đang mở) hoặc **Nạp `.txt`** (`LINK_TAI_NHAC_0_QUOTA.txt`) / dán danh sách link → chọn **WAV (`48kHz`) / Original (`.m4a`) / MP3** → bấm **Bắt đầu tải (0 lượt Suno)**.
-3. Extension tự chạy ngầm toàn bộ các bước (kể cả tự tick hộp thoại lần đầu `Before You Download` → `Continue download`), tự xóa hậu tố `" - usesuno.com"` và xếp file gọn vào `Downloads\Suno_0_Quota\`. Nếu gặp CAPTCHA sẽ tự bật tab đó lên & tạm dừng để người dùng tự tick xác minh rồi bấm **Tiếp tục**.
+#### Cách 0 ⭐ (Dễ nhất cho cả team 7–8 người — Chrome Extension 1-Click Tải Nhạc + Khung Pháp Lý 5 Lớp `v1.4.0`, KHÔNG cần cài Python!)
+Cả team chỉ cần cài **Chrome Extension `Suno 0-Quota Downloader (Team 17 v1.4.0)`** (tại `extensions/suno-zero-quota-downloader/` hoặc file ZIP ``extensions/suno-zero-quota-downloader/` (trong repo này)`):
+1. Giải nén file `.zip` ra 1 thư mục cố định → mở `chrome://extensions/` → bật **Developer mode** → bấm **Load unpacked** chọn thư mục vừa giải nén *(nếu đã cài bản cũ chỉ cần bấm nút **Reload ↻**)*.
+2. Đăng nhập sẵn tài khoản **Suno Pro/Premier** trên Chrome đó để Extension kéo được JSON chính chủ qua Suno Read-Only API (`0/60` lượt tải).
+3. Mở Popup Extension → bấm **Quét tab Suno** (tự lấy link trên trang `suno.com` đang mở) hoặc **Nạp `.txt`** (`LINK_TAI_NHAC_0_QUOTA.txt`) / dán danh sách link → giữ tích **`☑ Tải kèm Khung Pháp Lý 5 Lớp (0 lượt Suno)`** (tùy chọn mở mục *Điền sẵn Chủ Kênh / Số Hóa Đơn Suno*) → bấm **`Tải Nhạc + Pháp Lý`** *(hoặc bấm nút **`Pháp lý`** nếu chỉ muốn xuất riêng bộ hồ sơ pháp lý cho bài đã tải sẵn)*.
+4. Extension tự chạy ngầm toàn bộ các bước (kể cả tự tick hộp thoại lần đầu `Before You Download` → `Continue download`), tự xóa hậu tố `" - usesuno.com"` và xuất gọn vào `Downloads\Suno_0_Quota\`:
+   - File âm thanh sạch (`WAV 48kHz` / `Original .m4a` / `MP3`).
+   - Thư mục **`legal_evidence/<TenBai>_<songId>/`** gồm đủ **6 file pháp lý**: `01_raw_clip_metadata.json` (`ownership_reason = "subscribed"`), `02_raw_billing_snapshot.json` (`Premier Plan`, `is_active = true`), `03_aligned_lyrics.json` (nếu bài có lời), `04_HUMAN_LYRICS_ORIGINAL.txt`, `05_LEGAL_SUMMARY_PROOF.json` và `06_CONTENT_ID_DISPUTE_READY_EN.txt` (thư kháng cáo YouTube Content ID điền sẵn).
+   - Nếu gặp CAPTCHA sẽ tự bật tab đó lên & tạm dừng để người dùng tự tick xác minh rồi bấm **Tiếp tục**.
 
 #### Cách 1 (Tự động 1 lệnh CLI bằng Tool Team 17 `usesuno_auto_downloader.py` — cho máy render AI)
-Tool tự mở **tab nền riêng** qua Omni-Browser Controller v3.0 (`--agent usesuno_dl_bot`, không đè tab đang dùng), tự dán link vào `https://usesuno.com/tools/downloader/`, bấm `Download options → Audio → chọn định dạng`, tự chuyển file vào `audio/`, chạy `ffprobe` + tính `SHA-256` và tự đóng tab/gỡ Chrome Debugger (chống `Aw, Snap!`):
+Tool tự mở **tab nền riêng** qua Omni-Browser Controller v3.0 (`--agent usesuno_dl_bot`, không đè tab đang dùng), tự dán link vào `https://usesuno.com/tools/downloader/`, bấm `Download options → Audio → chọn định dạng`, tự chuyển file vào `audio/`, chạy `ffprobe` + tính `SHA-256`, và hỗ trợ thêm cờ **`--with-legal`** (tải cả nhạc + 6 file pháp lý) hoặc **`--legal-only`** (chỉ kéo bộ pháp lý 5 lớp, `0/60` lượt Suno):
 
 ```powershell
 
-# 1. Tải 1 bài lẻ chuẩn WAV Lossless 48kHz (hoặc --format mp3 / --format original .m4a siêu nhẹ)
-python scripts/usesuno_auto_downloader.py --profile "my_suno" --url "https://suno.com/song/<song_id>" --format wav --out-dir "<ThuMucTap>\audio"
+# 1. Tải 1 bài lẻ WAV Lossless 48kHz + TỰ KÉO KÈM Khung Pháp Lý 5 Lớp (0/60 lượt Suno)
+python scripts/usesuno_auto_downloader.py --profile "my_suno" --url "https://suno.com/song/<song_id>" --format wav --with-legal --out-dir "<ThuMucTap>\audio"
 
-# 2. Tải hàng loạt toàn bộ danh sách từ file LINK_TAI_NHAC_0_QUOTA.txt + xuất manifest SHA-256
-python scripts/usesuno_auto_downloader.py --profile "my_suno" --links-file "<ThuMucTap>\LINK_TAI_NHAC_0_QUOTA.txt" --format original --out-dir "<ThuMucTap>\audio" --manifest-out "<ThuMucTap>\audio\usesuno_manifest.json"
+# 2. Chỉ kéo riêng Khung Pháp Lý 5 Lớp cho bài đã tải sẵn (0/60 lượt Suno)
+python scripts/usesuno_auto_downloader.py --profile "my_suno" --url "https://suno.com/song/<song_id>" --legal-only --out-dir "<ThuMucTap>\audio"
+
+# 3. Tải hàng loạt toàn bộ danh sách từ file LINK_TAI_NHAC_0_QUOTA.txt + Pháp Lý 5 Lớp + manifest SHA-256
+python scripts/usesuno_auto_downloader.py --profile "my_suno" --links-file "<ThuMucTap>\LINK_TAI_NHAC_0_QUOTA.txt" --format original --with-legal --out-dir "<ThuMucTap>\audio" --manifest-out "<ThuMucTap>\audio\usesuno_manifest.json"
 ```
 - **Chọn định dạng (`--format`):**
   - `wav` (`48 kHz / 1536 kbps`, ~35 MB/bài): tốt nhất cho dựng MV nhạc AI chất lượng phòng thu.

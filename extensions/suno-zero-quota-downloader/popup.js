@@ -1,4 +1,4 @@
-/* popup.js — UI controller for Suno 0-Quota Downloader */
+/* popup.js — UI controller for Suno 0-Quota Downloader + 5-Layer Legal Pack (v1.4.0) */
 
 const $ = (id) => document.getElementById(id);
 
@@ -6,6 +6,11 @@ const linksInput = $("linksInput");
 const urlCountEl = $("urlCount");
 const subfolderInput = $("subfolderInput");
 const chkCloseTab = $("chkCloseTab");
+const chkLegalPack = $("chkLegalPack");
+const metaChannel = $("metaChannel");
+const metaEmail = $("metaEmail");
+const metaInvoice = $("metaInvoice");
+const metaReceipt = $("metaReceipt");
 const fmtBtns = Array.from(document.querySelectorAll(".fmt-btn"));
 const btnScanSuno = $("btnScanSuno");
 const btnLoadTxt = $("btnLoadTxt");
@@ -13,6 +18,7 @@ const fileInputTxt = $("fileInputTxt");
 const btnClear = $("btnClear");
 const btnStart = $("btnStart");
 const btnStartLabel = $("btnStartLabel");
+const btnLegalOnly = $("btnLegalOnly");
 const btnResume = $("btnResume");
 const btnStop = $("btnStop");
 const btnOpenFolder = $("btnOpenFolder");
@@ -31,7 +37,7 @@ function showToast(text) {
   toastMsg.textContent = text;
   toastMsg.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastMsg.classList.add("hidden"), 4200);
+  toastTimer = setTimeout(() => toastMsg.classList.add("hidden"), 4500);
 }
 
 function countValidUrls(text) {
@@ -44,6 +50,19 @@ function updateUrlCount() {
   urlCountEl.textContent = String(countValidUrls(linksInput.value));
 }
 
+function getLegalMeta() {
+  return {
+    channelName: metaChannel.value.trim(),
+    accountEmail: metaEmail.value.trim(),
+    invoiceNumber: metaInvoice.value.trim(),
+    receiptNumber: metaReceipt.value.trim(),
+  };
+}
+
+function updateStartButtonLabel() {
+  btnStartLabel.textContent = chkLegalPack.checked ? "Tải Nhạc + Pháp Lý" : "Bắt đầu tải (0 lượt)";
+}
+
 function setFormatUI(fmt) {
   selectedFormat = fmt || "wav";
   for (const b of fmtBtns) {
@@ -54,7 +73,7 @@ function setFormatUI(fmt) {
 function formatStatusLabel(st) {
   switch (st) {
     case "pending": return "Chờ";
-    case "working": return "Đang tải...";
+    case "working": return "Đang chạy...";
     case "done": return "Xong";
     case "paused_captcha": return "CAPTCHA";
     case "error": return "Lỗi";
@@ -71,28 +90,35 @@ function renderState(st) {
     subfolderInput.value = st.subfolder;
   }
   chkCloseTab.checked = st.closeTabWhenDone !== false;
+  chkLegalPack.checked = st.includeLegalPack !== false;
+  const lm = st.legalMeta || {};
+  if (document.activeElement !== metaChannel && lm.channelName) metaChannel.value = lm.channelName;
+  if (document.activeElement !== metaEmail && lm.accountEmail) metaEmail.value = lm.accountEmail;
+  if (document.activeElement !== metaInvoice && lm.invoiceNumber) metaInvoice.value = lm.invoiceNumber;
+  if (document.activeElement !== metaReceipt && lm.receiptNumber) metaReceipt.value = lm.receiptNumber;
+
   setFormatUI(st.format || "wav");
   updateUrlCount();
 
-  // Banners & buttons
   const isCaptcha = st.running && st.paused && st.pauseReason === "captcha";
   captchaBanner.classList.toggle("hidden", !isCaptcha);
 
   if (st.running) {
     btnStart.classList.toggle("hidden", isCaptcha);
     btnStart.disabled = true;
-    btnStartLabel.textContent = "Đang tải hàng đợi...";
+    btnStartLabel.textContent = "Đang xử lý...";
+    btnLegalOnly.disabled = true;
     btnResume.classList.toggle("hidden", !isCaptcha);
     btnStop.classList.remove("hidden");
   } else {
     btnStart.classList.remove("hidden");
     btnStart.disabled = false;
-    btnStartLabel.textContent = "Bắt đầu tải (0 lượt Suno)";
+    btnLegalOnly.disabled = false;
+    updateStartButtonLabel();
     btnResume.classList.add("hidden");
     btnStop.classList.add("hidden");
   }
 
-  // Queue progress
   const items = st.items || [];
   if (items.length === 0) {
     progressSection.classList.add("hidden");
@@ -132,6 +158,13 @@ function renderState(st) {
     main.appendChild(title);
     main.appendChild(sub);
 
+    if (it.legalStatus) {
+      const legalLine = document.createElement("div");
+      legalLine.className = "queue-legal";
+      legalLine.textContent = it.legalStatus;
+      main.appendChild(legalLine);
+    }
+
     const pill = document.createElement("span");
     pill.className = `status-pill st-${it.status}`;
     pill.textContent = formatStatusLabel(it.status);
@@ -143,12 +176,15 @@ function renderState(st) {
 }
 
 function savePrefs() {
+  updateStartButtonLabel();
   chrome.runtime.sendMessage({
     type: "SAVE_PREFS",
     format: selectedFormat,
     subfolder: subfolderInput.value,
     rawInputText: linksInput.value,
     closeTabWhenDone: chkCloseTab.checked,
+    includeLegalPack: chkLegalPack.checked,
+    legalMeta: getLegalMeta(),
   });
 }
 
@@ -164,8 +200,11 @@ linksInput.addEventListener("input", () => {
   savePrefs();
 });
 
-subfolderInput.addEventListener("input", savePrefs);
+for (const el of [subfolderInput, metaChannel, metaEmail, metaInvoice, metaReceipt]) {
+  el.addEventListener("input", savePrefs);
+}
 chkCloseTab.addEventListener("change", savePrefs);
+chkLegalPack.addEventListener("change", savePrefs);
 
 btnClear.addEventListener("click", () => {
   linksInput.value = "";
@@ -229,10 +268,35 @@ btnStart.addEventListener("click", () => {
       format: selectedFormat,
       subfolder: subfolderInput.value,
       closeTabWhenDone: chkCloseTab.checked,
+      includeLegalPack: chkLegalPack.checked,
+      legalMeta: getLegalMeta(),
     },
     (res) => {
       if (!res || !res.ok) {
         showToast((res && res.error) || "Không thể bắt đầu hàng đợi.");
+        return;
+      }
+      renderState(res.state);
+    }
+  );
+});
+
+btnLegalOnly.addEventListener("click", () => {
+  const raw = linksInput.value.trim();
+  if (countValidUrls(raw) === 0) {
+    showToast("Vui lòng dán ít nhất 1 link https://suno.com/song/<id> để xuất Hồ Sơ Pháp Lý.");
+    return;
+  }
+  chrome.runtime.sendMessage(
+    {
+      type: "EXPORT_LEGAL_ONLY",
+      rawInputText: raw,
+      subfolder: subfolderInput.value,
+      legalMeta: getLegalMeta(),
+    },
+    (res) => {
+      if (!res || !res.ok) {
+        showToast((res && res.error) || "Không thể xuất Hồ Sơ Pháp Lý.");
         return;
       }
       renderState(res.state);
