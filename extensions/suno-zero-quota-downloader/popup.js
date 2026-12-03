@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 const linksInput = $("linksInput");
 const urlCountEl = $("urlCount");
 const subfolderInput = $("subfolderInput");
+const folderPreview = $("folderPreview");
 const chkCloseTab = $("chkCloseTab");
 const chkLegalPack = $("chkLegalPack");
 const metaChannel = $("metaChannel");
@@ -59,6 +60,29 @@ function getLegalMeta() {
   };
 }
 
+function normalizeFolderPreview(raw) {
+  let s = String(raw || "").trim().replace(/\\/g, "/");
+  const dlMatch = s.match(/(?:^|\/)downloads\/(.+)$/i);
+  if (dlMatch && dlMatch[1]) {
+    s = dlMatch[1];
+  } else {
+    s = s.replace(/^[a-zA-Z]:\/+/, "");
+  }
+  const parts = s
+    .split("/")
+    .map((p) => p.replace(/\.\./g, "").replace(/[<>:"|?*]/g, "").trim())
+    .filter(Boolean);
+  return parts.join("\\");
+}
+
+function updateFolderPreview() {
+  if (!folderPreview) return;
+  const rel = normalizeFolderPreview(subfolderInput.value);
+  folderPreview.textContent = rel
+    ? `Lưu tại: Downloads\\${rel}\\ (+ legal_evidence\\)`
+    : "Lưu tại: Downloads\\ (+ legal_evidence\\)";
+}
+
 function updateStartButtonLabel() {
   btnStartLabel.textContent = chkLegalPack.checked ? "Tải Nhạc + Pháp Lý" : "Bắt đầu tải (0 lượt)";
 }
@@ -99,6 +123,7 @@ function renderState(st) {
 
   setFormatUI(st.format || "wav");
   updateUrlCount();
+  updateFolderPreview();
 
   const isCaptcha = st.running && st.paused && st.pauseReason === "captcha";
   captchaBanner.classList.toggle("hidden", !isCaptcha);
@@ -177,15 +202,19 @@ function renderState(st) {
 
 function savePrefs() {
   updateStartButtonLabel();
-  chrome.runtime.sendMessage({
-    type: "SAVE_PREFS",
-    format: selectedFormat,
-    subfolder: subfolderInput.value,
-    rawInputText: linksInput.value,
-    closeTabWhenDone: chkCloseTab.checked,
-    includeLegalPack: chkLegalPack.checked,
-    legalMeta: getLegalMeta(),
-  });
+  updateFolderPreview();
+  chrome.runtime.sendMessage(
+    {
+      type: "SAVE_PREFS",
+      format: selectedFormat,
+      subfolder: subfolderInput.value,
+      rawInputText: linksInput.value,
+      closeTabWhenDone: chkCloseTab.checked,
+      includeLegalPack: chkLegalPack.checked,
+      legalMeta: getLegalMeta(),
+    },
+    () => { void chrome.runtime.lastError; }
+  );
 }
 
 for (const b of fmtBtns) {
@@ -249,9 +278,14 @@ btnScanSuno.addEventListener("click", () => {
     const merged = Array.from(new Set([...(existing ? existing.split(/\s+/) : []), ...newLines]))
       .filter((u) => /^https?:\/\/suno\.com\/(?:song|s)\//i.test(u));
     linksInput.value = merged.join("\n");
+    if (res.workspaceName && (!subfolderInput.value.trim() || subfolderInput.value.trim() === "Suno_0_Quota")) {
+      const cleanWs = res.workspaceName.replace(/[<>:"/\\|?*]+/g, "_").trim();
+      if (cleanWs) subfolderInput.value = `Suno_0_Quota/${cleanWs}`;
+    }
     updateUrlCount();
     savePrefs();
-    showToast(`Đã quét được ${res.songs.length} bài hát từ tab Suno.`);
+    const wsNote = res.workspaceName ? ` (gom vào Suno_0_Quota/${res.workspaceName})` : "";
+    showToast(`Đã quét được ${res.songs.length} bài hát từ tab Suno${wsNote}.`);
   });
 });
 
@@ -326,6 +360,13 @@ chrome.runtime.onMessage.addListener((msg) => {
   }
 });
 
+// Instant hydrate directly from chrome.storage.local (0ms wait even if Service Worker was asleep)
+chrome.storage.local.get("suno0q_state", (data) => {
+  if (data && data.suno0q_state) renderState(data.suno0q_state);
+  else updateFolderPreview();
+});
+
 chrome.runtime.sendMessage({ type: "GET_STATE" }, (res) => {
+  if (chrome.runtime.lastError) return;
   if (res && res.ok) renderState(res.state);
 });

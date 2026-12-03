@@ -19,7 +19,9 @@
 body {
   margin: 0;
   padding: 0;
-  width: 440px;
+  width: 100%;
+  min-width: 340px;
+  min-height: 100vh;
   background: var(--bg);
   color: var(--text);
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -28,6 +30,8 @@ body {
 }
 
 .app {
+  max-width: 540px;
+  margin: 0 auto;
   padding: 13px;
   display: flex;
   flex-direction: column;
@@ -249,8 +253,17 @@ input[type="text"]:focus {
   font-size: 11.5px;
   color: var(--muted);
   cursor: pointer;
-  padding-bottom: 7px;
+  padding-bottom: 22px;
   white-space: nowrap;
+}
+
+.folder-preview {
+  font-size: 10.5px;
+  color: #7dd3fc;
+  font-family: Consolas, "Cascadia Code", monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .legal-box {

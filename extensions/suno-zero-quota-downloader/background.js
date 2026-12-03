@@ -68,13 +68,48 @@ async function saveState() {
   chrome.runtime.sendMessage({ type: "STATE_UPDATED", state }).catch(() => {});
 }
 
+function configureSidePanel() {
+  if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+  }
+}
+
+chrome.runtime.onInstalled.addListener(configureSidePanel);
+chrome.runtime.onStartup.addListener(configureSidePanel);
+configureSidePanel();
+
+// Fallback for Chromium browsers without sidePanel behavior: open clean floating popup window
+chrome.action.onClicked.addListener(async (tab) => {
+  if (chrome.sidePanel && chrome.sidePanel.open && tab && tab.windowId != null) {
+    try {
+      await chrome.sidePanel.open({ windowId: tab.windowId });
+      return;
+    } catch (_) {}
+  }
+  chrome.windows.create({
+    url: chrome.runtime.getURL("popup.html"),
+    type: "popup",
+    width: 470,
+    height: 780,
+  });
+});
+
 function sanitizeSubfolder(raw) {
-  return String(raw || "")
-    .replace(/\\/g, "/")
-    .replace(/\.\./g, "")
-    .replace(/[<>:"|?*]/g, "")
-    .replace(/^\/+|\/+$/g, "")
-    .trim();
+  let s = String(raw || "").trim().replace(/\\/g, "/");
+  // If user pastes full Windows path like C:\Users\...\Downloads\Suno_0_Quota\Nhac_Dam_Cuoi_Ep01,
+  // automatically strip everything up to and including "Downloads/"!
+  const dlMatch = s.match(/(?:^|\/)downloads\/(.+)$/i);
+  if (dlMatch && dlMatch[1]) {
+    s = dlMatch[1];
+  } else {
+    // Strip drive letter (e.g. C:/) if pasted outside Downloads
+    s = s.replace(/^[a-zA-Z]:\/+/, "");
+  }
+  const parts = s
+    .split("/")
+    .map((p) => p.replace(/\.\./g, "").replace(/[<>:"|?*]/g, "").trim())
+    .filter(Boolean);
+  return parts.join("/");
 }
 
 function cleanBaseFilename(filename) {
@@ -838,7 +873,8 @@ async function scanActiveSunoTab() {
           found.push({ url, title: String(title || "").replace(/\s+/g, " ").trim().slice(0, 80) });
         };
 
-        // 1. If on a Suno Workspace (?wid=...) -> query Read-Only Project API directly for exact workspace songs!
+        // 1. If on a Suno Workspace (?wid=...) -> query Read-Only Project API directly for exact workspace songs & name!
+        let workspaceName = "";
         const wid = new URLSearchParams(window.location.search).get("wid");
         if (wid) {
           try {
@@ -856,6 +892,7 @@ async function scanActiveSunoTab() {
                 const r = await fetch(`https://studio-api.prod.suno.com/api/project/${encodeURIComponent(wid)}?page=${page}`, { headers: hdr });
                 if (!r.ok) break;
                 const j = await r.json();
+                if (!workspaceName && j.name) workspaceName = String(j.name);
                 const pcs = j.project_clips || [];
                 if (!pcs.length) break;
                 for (const pc of pcs) {
@@ -880,11 +917,11 @@ async function scanActiveSunoTab() {
             if (m) addSong(m[1], img.getAttribute("alt") || "");
           }
         }
-        return found;
+        return { songs: found, workspaceName };
       },
     });
-    const list = (results && results[0] && results[0].result) || [];
-    return { ok: true, songs: list };
+    const out = (results && results[0] && results[0].result) || { songs: [], workspaceName: "" };
+    return { ok: true, songs: out.songs || [], workspaceName: out.workspaceName || "" };
   } catch (err) {
     return { ok: false, error: `Không quét được tab Suno: ${err.message || err}` };
   }

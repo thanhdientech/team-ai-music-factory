@@ -2,15 +2,16 @@
   "manifest_version": 3,
   "name": "Suno 0-Quota Downloader (Team 17)",
   "short_name": "Suno 0-Quota",
-  "version": "1.5.0",
-  "description": "Tải nhạc Suno 0/60 lượt (WAV/Original/MP3) + xuất Bộ Pháp Lý 5 Lớp kèm trang HTML xem nhanh & nút Copy Thư Kháng Cáo.",
+  "version": "1.5.1",
+  "description": "Tải nhạc Suno 0/60 lượt (WAV/Original/MP3) gom theo thư mục dự án + Bộ Pháp Lý 5 Lớp kèm HTML xem nhanh (Chrome Side Panel ổn định 100%).",
   "permissions": [
     "tabs",
     "storage",
     "downloads",
     "activeTab",
     "scripting",
-    "alarms"
+    "alarms",
+    "sidePanel"
   ],
   "host_permissions": [
     "https://usesuno.com/*",
@@ -23,13 +24,15 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Suno 0-Quota Downloader + Pháp Lý 5 Lớp",
-    "default_popup": "popup.html",
+    "default_title": "Mở Suno 0-Quota Downloader (Thanh Bên)",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     }
+  },
+  "side_panel": {
+    "default_path": "popup.html"
   },
   "background": {
     "service_worker": "background.js"
