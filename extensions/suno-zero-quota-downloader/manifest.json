@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Suno 0-Quota Downloader (Team 17)",
+  "short_name": "Suno 0-Quota",
+  "version": "1.0.0",
+  "description": "Tải nhạc Suno 0/60 lượt qua usesuno.com (WAV / Original / MP3), quét link từ Suno & tự đổi tên sạch.",
+  "permissions": [
+    "tabs",
+    "storage",
+    "downloads",
+    "activeTab",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://usesuno.com/*",
+    "https://suno.com/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Suno 0-Quota Downloader",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://usesuno.com/tools/downloader*",
+        "https://usesuno.com/*/tools/downloader*"
+      ],
+      "js": [
+        "content_usesuno.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

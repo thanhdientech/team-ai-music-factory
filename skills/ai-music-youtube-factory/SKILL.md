@@ -24,6 +24,8 @@ group: "Sản Xuất Nhạc & Video AI"
 | **Bẻ Chất Giọng v1.2 & Edit Zero-OOM** | `../../references/05_KY_THUAT_BE_GIONG_VA_EDIT_ZERO_OOM.md` | Công thức Mẫu A (Nữ trầm khàn), Mẫu B (Cổ Phong), Mẫu C (Song ca Nam–Nữ), 5 bối cảnh & render `<200MB RAM` |
 | **Quy Chế Tải 0-Quota (`usesuno.com`)** | `../../references/06_QUY_CHE_SUNO_0_LUOT_TAI_CHO_CAC_TEAM.md` | Chế độ `--metadata-only` + tải MP3 qua công cụ bên thứ 3 (`0/60` lượt Suno) + `--attach-external-audio` khóa SHA-256 |
 | **Tool Điều Khiển Suno v6** | `../../scripts/suno_vocal_batch.py` | Tự tạo Workspace, nhập lời Lexical editor, tải WAV gốc, kéo Aligned Lyrics & lưu 5 lớp bản quyền |
+| **Tool Tải Nhạc 0-Quota (`usesuno.com`)** | `../../scripts/usesuno_auto_downloader.py` | Tự động tải WAV/MP3/Original (`.m4a`) từ `usesuno.com` qua Omni-Browser v3.0 (tab nền riêng, `0/60` lượt Suno, tự đo `ffprobe` + `SHA-256`) |
+| **Chrome Extension Tải 0-Quota (1-Click)** | `../../extensions/suno-zero-quota-downloader/` | Tiện ích Chrome MV3 độc lập cho cả team (không cần Python): quét tab `suno.com`, nạp `.txt`, tải hàng loạt WAV/Original/MP3 & xóa hậu tố `- usesuno.com` |
 | **Tool Edit Video 1080p GPU** | `../../scripts/render_music_video.py` | Ghép nhạc `-14 LUFS`, hạt bụi nắng `colorkey`, sóng nhạc FFT, Tracklist, phụ đề ASS & encode GPU/CPU |
 | **Tool Tạo Thumbnail** | `../../scripts/build_thumbnail.py` | Xuất ảnh bìa YouTube `1280×720` độ tương phản cao, 0 đè nhân vật |
 | **Tool Hồ Sơ Con Người** | `../../scripts/init_human_proof.py` | Tạo khung `HUMAN_CREATIVE_PROOF.md` lưu dấu ấn sáng tạo & kiểm duyệt thật của chủ kênh |
