@@ -651,18 +651,59 @@ async function scanActiveSunoTab() {
   try {
     const results = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: () => {
-        const anchors = Array.from(document.querySelectorAll('a[href*="/song/"]'));
+      world: "MAIN",
+      func: async () => {
         const seen = new Set();
         const found = [];
-        for (const a of anchors) {
-          const m = String(a.href || "").match(/https?:\/\/suno\.com\/song\/[A-Za-z0-9_-]+/i);
-          if (!m) continue;
-          const url = m[0];
-          if (seen.has(url)) continue;
+        const addSong = (id, title) => {
+          if (!id || !/^[0-9a-f-]{32,36}$/i.test(id)) return;
+          const url = `https://suno.com/song/${id}`;
+          if (seen.has(url)) return;
           seen.add(url);
-          const title = (a.innerText || a.getAttribute("title") || "").replace(/\s+/g, " ").trim().slice(0, 80);
-          found.push({ url, title });
+          found.push({ url, title: String(title || "").replace(/\s+/g, " ").trim().slice(0, 80) });
+        };
+
+        // 1. If on a Suno Workspace (?wid=...) -> query Read-Only Project API directly for exact workspace songs!
+        const wid = new URLSearchParams(window.location.search).get("wid");
+        if (wid) {
+          try {
+            let tok = null;
+            if (window.Clerk && window.Clerk.session && typeof window.Clerk.session.getToken === "function") {
+              tok = await window.Clerk.session.getToken();
+            }
+            if (!tok) {
+              const m = document.cookie.match(/(?:^|;\s*)__session(?:_[^=]+)?=([^;]+)/);
+              if (m) tok = decodeURIComponent(m[1]);
+            }
+            if (tok) {
+              const hdr = { Authorization: "Bearer " + tok };
+              for (let page = 1; page <= 4; page++) {
+                const r = await fetch(`https://studio-api.prod.suno.com/api/project/${encodeURIComponent(wid)}?page=${page}`, { headers: hdr });
+                if (!r.ok) break;
+                const j = await r.json();
+                const pcs = j.project_clips || [];
+                if (!pcs.length) break;
+                for (const pc of pcs) {
+                  const c = pc.clip || pc;
+                  addSong(c.id, c.title);
+                }
+                if (pcs.length < 20) break;
+              }
+            }
+          } catch (_) {}
+        }
+
+        // 2. Fallback / supplement: scan visible <a href="/song/..."> AND Suno card <img src="...image_<uuid>.jpeg">
+        if (found.length === 0) {
+          for (const a of Array.from(document.querySelectorAll('a[href*="/song/"]'))) {
+            const m = String(a.href || "").match(/\/song\/([0-9a-f-]{32,36})/i);
+            if (m) addSong(m[1], a.innerText || a.getAttribute("title") || "");
+          }
+          for (const img of Array.from(document.querySelectorAll('img[src*="image_"], img[data-src*="image_"]'))) {
+            const src = img.getAttribute("src") || img.getAttribute("data-src") || "";
+            const m = src.match(/image_(?:large_)?([0-9a-f-]{32,36})/i);
+            if (m) addSong(m[1], img.getAttribute("alt") || "");
+          }
         }
         return found;
       },
