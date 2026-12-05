@@ -1,15 +1,38 @@
-/* background.js — MV3 Service Worker for Suno 0-Quota Downloader + 5-Layer Legal Pack (Team 17 v1.4.0) */
+/* background.js — MV3 Service Worker for Suno 0-Quota Downloader + External Fallback + 5-Layer Legal Pack (Team 17 v2.0.0) */
 
-const USESUNO_URL = "https://usesuno.com/tools/downloader/";
+const PROVIDERS = {
+  masteraudio: {
+    id: "masteraudio",
+    label: "MasterAudio.pro",
+    url: "https://masteraudio.pro/tools/suno-downloader",
+    watchdogMinutes: 1.5,
+  },
+  sunodownload: {
+    id: "sunodownload",
+    label: "SunoDownload.io",
+    url: "https://sunodownload.io/",
+    watchdogMinutes: 1.5,
+  },
+  sunodown: {
+    id: "sunodown",
+    label: "Suno-Down.com",
+    url: "https://suno-down.com/",
+    watchdogMinutes: 1.5,
+  },
+};
+
+const AUTO_PROVIDER_ORDER = ["masteraudio", "sunodownload", "sunodown"];
 const STORAGE_KEY = "suno0q_state";
 const WATCHDOG_ALARM = "suno0q_song_timeout";
 const AUDIO_EXT_RE = /\.(wav|mp3|m4a|opus|ogg|aac)$/i;
+const EXTERNAL_HOST_RE = /masteraudio\.pro|sunodownload\.io|suno-down\.com|sunodown\.com|usesuno\.com/i;
 
 const DEFAULT_STATE = {
   running: false,
   paused: false,
   pauseReason: null, // null | "manual" | "captcha"
   format: "wav", // "wav" | "original" | "mp3"
+  providerMode: "auto", // "auto" | "masteraudio" | "sunodownload" | "sunodown"
   subfolder: "Suno_0_Quota",
   closeTabWhenDone: true,
   includeLegalPack: true,
@@ -27,7 +50,7 @@ const DEFAULT_STATE = {
   activeDownloadId: null,
   downloadWaitStartedAt: 0,
   rawInputText: "",
-  items: [], // [{ url, songId, title, status, filename, sizeBytes, legalStatus, legalFiles, error }]
+  items: [], // [{ url, songId, title, status, filename, sizeBytes, providerIdx, providerUsed, legalStatus, legalFiles, error }]
   logs: [],
 };
 
@@ -35,6 +58,10 @@ let state = structuredClone(DEFAULT_STATE);
 let hydrated = false;
 let processingLock = false;
 const internalLegalDownloadIds = new Set();
+// Bulletproof filename registry for data: URL legal files (fixes Chrome MV3 ignoring filename -> download (N).json)
+const pendingLegalByUrl = new Map(); // dataUrl -> relativePath
+const pendingLegalQueue = []; // [{ targetPath, mime, createdAt }]
+const legalCompleteWaiters = new Map(); // dlId -> resolve()
 
 function nowTime() {
   const d = new Date();
@@ -43,7 +70,18 @@ function nowTime() {
 
 function addLog(msg) {
   state.logs.unshift(`[${nowTime()}] ${msg}`);
-  if (state.logs.length > 50) state.logs.length = 50;
+  if (state.logs.length > 60) state.logs.length = 60;
+}
+
+function getProviderChain(mode) {
+  const m = mode || state.providerMode || "auto";
+  if (m === "auto") return AUTO_PROVIDER_ORDER.slice();
+  if (PROVIDERS[m]) return [m];
+  return AUTO_PROVIDER_ORDER.slice();
+}
+
+function getProviderMeta(id) {
+  return PROVIDERS[id] || PROVIDERS.masteraudio;
 }
 
 async function hydrateState() {
@@ -96,13 +134,10 @@ chrome.action.onClicked.addListener(async (tab) => {
 
 function sanitizeSubfolder(raw) {
   let s = String(raw || "").trim().replace(/\\/g, "/");
-  // If user pastes full Windows path like C:\Users\...\Downloads\Suno_0_Quota\Nhac_Dam_Cuoi_Ep01,
-  // automatically strip everything up to and including "Downloads/"!
   const dlMatch = s.match(/(?:^|\/)downloads\/(.+)$/i);
   if (dlMatch && dlMatch[1]) {
     s = dlMatch[1];
   } else {
-    // Strip drive letter (e.g. C:/) if pasted outside Downloads
     s = s.replace(/^[a-zA-Z]:\/+/, "");
   }
   const parts = s
@@ -113,8 +148,12 @@ function sanitizeSubfolder(raw) {
 }
 
 function cleanBaseFilename(filename) {
-  const base = String(filename || "").split(/[\\/]/).pop() || "suno_track.audio";
-  return base.replace(/\s*-\s*usesuno\.com(?=\.[a-z0-9]+$)/i, "").trim();
+  const base = String(filename || "").split(/[\\/]/).pop() || "suno_track.wav";
+  return base
+    .replace(/^MAP-/i, "")
+    .replace(/\s*-\s*usesuno\.com(?=\.[a-z0-9]+$)/i, "")
+    .replace(/\s*-\s*masteraudio\.pro(?=\.[a-z0-9]+$)/i, "")
+    .trim();
 }
 
 function sanitizeSlug(raw) {
@@ -123,7 +162,7 @@ function sanitizeSlug(raw) {
     .replace(/\s+/g, "_")
     .replace(/_+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return s.slice(0, 80) || "suno_track";
+  return s.slice(0, 96) || "suno_track";
 }
 
 function utf8ToBase64(str) {
@@ -136,18 +175,60 @@ function utf8ToBase64(str) {
   return btoa(bin);
 }
 
+function waitForLegalDownloadDone(dlId, timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      legalCompleteWaiters.delete(dlId);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    legalCompleteWaiters.set(dlId, done);
+    chrome.downloads.search({ id: dlId }, (items) => {
+      if (items && items[0] && (items[0].state === "complete" || items[0].state === "interrupted")) {
+        done();
+      }
+    });
+  });
+}
+
 async function saveTextFileViaDownloads(relativePath, content, mime = "text/plain") {
+  const cleanRel = String(relativePath || "")
+    .replace(/\\/g, "/")
+    .replace(/^\/+/, "")
+    .replace(/\/+/g, "/");
   const b64 = utf8ToBase64(content);
   const dataUrl = `data:${mime};charset=utf-8;base64,${b64}`;
-  const dlId = await chrome.downloads.download({
-    url: dataUrl,
-    filename: relativePath,
-    conflictAction: "overwrite",
-    saveAs: false,
-  });
+
+  // Register target path BEFORE calling chrome.downloads.download() so onDeterminingFilename
+  // ALWAYS calls suggest({ filename: cleanRel }) — eliminates Chrome's "download (N).json" root bug!
+  pendingLegalByUrl.set(dataUrl, cleanRel);
+  pendingLegalQueue.push({ targetPath: cleanRel, mime, createdAt: Date.now() });
+  if (pendingLegalQueue.length > 60) pendingLegalQueue.shift();
+
+  let dlId = null;
+  try {
+    dlId = await chrome.downloads.download({
+      url: dataUrl,
+      filename: cleanRel,
+      conflictAction: "overwrite",
+      saveAs: false,
+    });
+  } catch (err) {
+    pendingLegalByUrl.delete(dataUrl);
+    throw err;
+  }
+
   if (dlId != null) {
     internalLegalDownloadIds.add(dlId);
+    // Serialize each legal file until Chrome finishes naming & writing it into the exact subfolder
+    await waitForLegalDownloadDone(dlId, 4000);
+    await new Promise((r) => setTimeout(r, 80));
   }
+  pendingLegalByUrl.delete(dataUrl);
   return dlId;
 }
 
@@ -168,6 +249,8 @@ function extractUrls(text) {
         status: "pending",
         filename: "",
         sizeBytes: 0,
+        providerIdx: 0,
+        providerUsed: "",
         legalStatus: "",
         legalFiles: 0,
         error: "",
@@ -177,22 +260,37 @@ function extractUrls(text) {
   return list;
 }
 
-// Keep audio filename clean synchronously when downloads start (ignores legal .json/.txt files)
-chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
-  if (internalLegalDownloadIds.has(item.id)) return;
-  const looksLikeUsesuno =
-    state.running ||
-    /usesuno\.com/i.test(item.filename || "") ||
-    /usesuno|suno/i.test(item.url || "") ||
-    /usesuno/i.test(item.referrer || "");
+function resolveAudioDownloadSuggestion(item, suggest) {
+  const rawBase = String(item.filename || "").split(/[\\/]/).pop() || "";
+  const looksLikeExternal =
+    (state.running && state.waitingForDownload) ||
+    EXTERNAL_HOST_RE.test(item.url || "") ||
+    EXTERNAL_HOST_RE.test(item.referrer || "") ||
+    /^MAP-/i.test(rawBase);
 
-  if (!looksLikeUsesuno || !AUDIO_EXT_RE.test(item.filename || "")) {
+  if (!looksLikeExternal || !AUDIO_EXT_RE.test(rawBase)) {
+    suggest();
     return;
   }
 
-  const cleanBase = cleanBaseFilename(item.filename);
+  const extMatch = rawBase.match(AUDIO_EXT_RE);
+  const ext = extMatch ? extMatch[0].toLowerCase() : `.${state.format === "original" ? "m4a" : state.format || "wav"}`;
+
+  const cur = state.running && state.currentIndex >= 0 ? state.items[state.currentIndex] : null;
+  const shortId = cur && cur.songId ? `_${cur.songId.slice(0, 8)}` : "";
+  let cleanBase = cleanBaseFilename(rawBase);
+  if (cur && cur.title && cur.title.trim().length >= 2) {
+    cleanBase = `${sanitizeSlug(cur.title)}${shortId}${ext}`;
+  } else if (shortId && !cleanBase.includes(shortId)) {
+    const stem = cleanBase.replace(AUDIO_EXT_RE, "");
+    cleanBase = `${sanitizeSlug(stem)}${shortId}${ext}`;
+  }
+
   const sub = sanitizeSubfolder(state.subfolder);
-  const finalName = sub ? `${sub}/${cleanBase}` : cleanBase;
+  // Logical folder layout:
+  //   <subfolder>/01_Nhac_Audio/<TenBai>_<id8>.<ext>
+  //   <subfolder>/02_Ho_So_Phap_Ly/<TenBai>_<id8>/00..06_*
+  const finalName = sub ? `${sub}/01_Nhac_Audio/${cleanBase}` : `01_Nhac_Audio/${cleanBase}`;
 
   if (state.running && state.waitingForDownload) {
     state.activeDownloadId = item.id;
@@ -201,6 +299,52 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   }
 
   suggest({ filename: finalName, conflictAction: "uniquify" });
+}
+
+// Enforce exact subfolder + clean filename for BOTH legal data: files AND external audio files!
+chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+  // 1) Exact match for our internal 5-Layer Legal Pack data: URL files
+  if (item.url && pendingLegalByUrl.has(item.url)) {
+    const targetPath = pendingLegalByUrl.get(item.url);
+    pendingLegalByUrl.delete(item.url);
+    internalLegalDownloadIds.add(item.id);
+    const qIdx = pendingLegalQueue.findIndex((e) => e.targetPath === targetPath);
+    if (qIdx !== -1) pendingLegalQueue.splice(qIdx, 1);
+    suggest({ filename: targetPath, conflictAction: "overwrite" });
+    return;
+  }
+
+  // 2) Secondary match if Chrome mutated/truncated data: URL or omitted byExtensionId
+  //    (saveTextFileViaDownloads is strictly serialized 1-by-1, so pendingLegalQueue holds the active file!)
+  if (item.url && item.url.startsWith("data:") && pendingLegalQueue.length > 0) {
+    const now = Date.now();
+    // Prune stale entries older than 20s
+    while (pendingLegalQueue.length > 0 && now - pendingLegalQueue[0].createdAt > 20000) {
+      pendingLegalQueue.shift();
+    }
+    if (pendingLegalQueue.length > 0) {
+      internalLegalDownloadIds.add(item.id);
+      const mime = String(item.mime || "").toLowerCase();
+      let qIdx = pendingLegalQueue.findIndex((e) => !mime || e.mime.toLowerCase() === mime);
+      if (qIdx === -1) qIdx = 0;
+      const [entry] = pendingLegalQueue.splice(qIdx, 1);
+      suggest({ filename: entry.targetPath, conflictAction: "overwrite" });
+      return;
+    }
+  }
+
+  if (internalLegalDownloadIds.has(item.id)) return;
+
+  // 3) External audio files: ALWAYS wait for state hydration if Service Worker just woke up
+  //    so state.subfolder (e.g. Suno_0_Quota/TinhTamThienCa_PhatGiao) is NEVER lost!
+  if (!hydrated) {
+    hydrateState()
+      .then(() => resolveAudioDownloadSuggestion(item, suggest))
+      .catch(() => suggest());
+    return true; // Keep suggest() callback valid asynchronously
+  }
+
+  resolveAudioDownloadSuggestion(item, suggest);
 });
 
 chrome.downloads.onCreated.addListener(async (item) => {
@@ -216,11 +360,38 @@ chrome.downloads.onCreated.addListener(async (item) => {
   }
 });
 
+async function handleProviderFailure(cur, idx, reason) {
+  const chain = getProviderChain(state.providerMode);
+  const currentProvId = chain[cur.providerIdx || 0] || "masteraudio";
+  const currentMeta = getProviderMeta(currentProvId);
+  const nextProvIdx = (cur.providerIdx || 0) + 1;
+
+  if (nextProvIdx < chain.length) {
+    const nextMeta = getProviderMeta(chain[nextProvIdx]);
+    cur.providerIdx = nextProvIdx;
+    cur.status = "pending";
+    cur.error = `${currentMeta.label} lỗi → đang thử dự phòng ${nextMeta.label}...`;
+    addLog(`[Dự phòng] Bài #${idx + 1}: ${currentMeta.label} lỗi (${reason}) → chuyển sang ${nextMeta.label}.`);
+    await saveState();
+    setTimeout(() => processNext(), 1000);
+    return;
+  }
+
+  // HARD STOP ZERO-SUNO-QUOTA: Never fall back to suno.com direct download!
+  cur.status = "error";
+  cur.error = `Nguồn ngoài lỗi (đã dừng — KHÔNG tải trực tiếp suno.com, giữ 0/60 lượt): ${reason}`;
+  addLog(`DỪNG bài #${idx + 1} (0/60 lượt Suno): ${reason}`);
+  await saveState();
+  setTimeout(() => processNext(), 1200);
+}
+
 chrome.downloads.onChanged.addListener(async (delta) => {
   await hydrateState();
-  if (internalLegalDownloadIds.has(delta.id)) {
+  if (internalLegalDownloadIds.has(delta.id) || legalCompleteWaiters.has(delta.id)) {
     if (delta.state?.current === "complete" || delta.state?.current === "interrupted") {
       internalLegalDownloadIds.delete(delta.id);
+      const doneFn = legalCompleteWaiters.get(delta.id);
+      if (doneFn) doneFn();
     }
     return;
   }
@@ -253,8 +424,12 @@ chrome.downloads.onChanged.addListener(async (delta) => {
     cur.filename = dlItem ? dlItem.filename : cur.filename;
     cur.sizeBytes = dlItem ? dlItem.fileSize || dlItem.totalBytes || 0 : 0;
     cur.error = "";
+    const chain = getProviderChain(state.providerMode);
+    const provId = cur.providerUsed || chain[cur.providerIdx || 0] || "masteraudio";
+    cur.providerUsed = provId;
+    const provLabel = getProviderMeta(provId).label;
     const mb = cur.sizeBytes ? ` (${(cur.sizeBytes / 1048576).toFixed(2)} MB)` : "";
-    addLog(`Tải xong audio [${idx + 1}/${state.items.length}]: ${cleanBaseFilename(cur.filename)}${mb}`);
+    addLog(`Tải xong audio [${idx + 1}/${state.items.length}] qua ${provLabel}: ${cleanBaseFilename(cur.filename)}${mb}`);
 
     if (state.includeLegalPack) {
       await saveState();
@@ -268,11 +443,8 @@ chrome.downloads.onChanged.addListener(async (delta) => {
     await chrome.alarms.clear(WATCHDOG_ALARM);
     state.waitingForDownload = false;
     state.activeDownloadId = null;
-    cur.status = "error";
-    cur.error = `Tải bị ngắt (${delta.error?.current || "INTERRUPTED"})`;
-    addLog(`Lỗi bài #${idx + 1}: ${cur.error}`);
-    await saveState();
-    setTimeout(() => processNext(), 1200);
+    const reason = `Tải bị ngắt (${delta.error?.current || "INTERRUPTED"})`;
+    await handleProviderFailure(cur, idx, reason);
   }
 });
 
@@ -285,11 +457,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (cur && cur.status === "working") {
     state.waitingForDownload = false;
     state.activeDownloadId = null;
-    cur.status = "error";
-    cur.error = "Hết thời gian chờ tải file (60s). Kiểm tra mạng hoặc thử lại bài này.";
-    addLog(`Timeout bài #${idx + 1}: ${cur.songId}`);
-    await saveState();
-    setTimeout(() => processNext(), 1000);
+    await handleProviderFailure(cur, idx, "Hết thời gian chờ tải file (90s)");
   }
 });
 
@@ -315,15 +483,17 @@ function waitForTabComplete(tabId, timeoutMs = 25000) {
   });
 }
 
-async function ensureWorkerTab() {
-  // Always close previous tab & open a FRESH tab per song so Chrome never blocks
-  // "multiple automatic downloads" on the same tab AND memory stays clean!
+async function ensureWorkerTab(providerId) {
+  // Always close previous tab & open a FRESH tab per song/provider so Chrome never blocks
+  // multiple automatic downloads AND no stale previous song card lingers in DOM.
   if (state.workerTabId != null) {
     const oldId = state.workerTabId;
     state.workerTabId = null;
     await chrome.tabs.remove(oldId).catch(() => {});
   }
-  const freshUrl = `${USESUNO_URL}?t=${Date.now()}`;
+  const meta = getProviderMeta(providerId);
+  const sep = meta.url.includes("?") ? "&" : "?";
+  const freshUrl = `${meta.url}${sep}t=${Date.now()}`;
   const tab = await chrome.tabs.create({ url: freshUrl, active: false });
   state.workerTabId = tab.id;
   await saveState();
@@ -332,7 +502,6 @@ async function ensureWorkerTab() {
 }
 
 async function ensureSunoApiTab(songUrl) {
-  // Reuse any existing open suno.com tab first (fast, already has Clerk session loaded!)
   const sunoTabs = await chrome.tabs.query({ url: "https://suno.com/*" });
   if (sunoTabs && sunoTabs.length > 0 && sunoTabs[0].id != null) {
     state.sunoApiTabId = sunoTabs[0].id;
@@ -426,7 +595,7 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-function buildLegalViewerHtml(summaryProof, disputeLetter, lyricsText, rawClip, rawBilling, savedFiles) {
+function buildLegalViewerHtml(summaryProof, disputeLetter, lyricsText, rawClip, rawBilling) {
   const isVerified = summaryProof.ownership_reason === "subscribed" && summaryProof.billing_active === true;
   const badgeClass = isVerified ? "badge-ok" : "badge-warn";
   const badgeText = isVerified
@@ -509,7 +678,7 @@ function buildLegalViewerHtml(summaryProof, disputeLetter, lyricsText, rawClip, 
   <section class="hero">
     <div>
       <h1>HỒ SƠ PHÁP LÝ 5 LỚP — BẢN QUYỀN NHẠC SUNO</h1>
-      <p class="sub">Bài hát: <strong>${escapeHtml(summaryProof.suno_title)}</strong> · Tốn <code>0/60</code> lượt tải Suno</p>
+      <p class="sub">Bài hát: <strong>${escapeHtml(summaryProof.suno_title)}</strong> · Tốn <code>0/60</code> lượt tải Suno · Nguồn: <code>${escapeHtml(summaryProof.download_mode)}</code></p>
       <div class="actions">
         <button class="btn btn-ok" onclick="copyDispute()">Copy Thư Kháng Cáo (Tiếng Anh)</button>
         <button class="btn" onclick="window.print()">In / Lưu thành PDF (Ctrl+P)</button>
@@ -602,26 +771,27 @@ async function exportLegalPackForItem(item) {
   const meta = rawClip.metadata || {};
   const userMeta = state.legalMeta || {};
 
-  const sunoTitle = rawClip.title || cleanBaseFilename(item.filename).replace(/\.[^.]+$/, "") || songId;
+  const sunoTitle = rawClip.title || item.title || cleanBaseFilename(item.filename).replace(/\.[^.]+$/, "") || songId;
   const lyricsText = meta.prompt || "(Không có lời hoặc nhạc không lời / chưa đăng nhập Suno)";
   const createdAt = rawClip.created_at || new Date().toISOString();
   const billingPlan = (rawBilling.plan && rawBilling.plan.name) || "Suno Pro / Premier";
   const billingActive = rawBilling.is_active != null ? rawBilling.is_active : "unknown (check raw_billing_snapshot.json)";
   const sunoHandle = rawClip.handle || "your_suno_handle";
   const ownershipReason = ownership.ownership_reason || (api.loggedIn ? "check_raw_clip_metadata" : "login_suno_required");
-  const audioBase = cleanBaseFilename(item.filename || `${sanitizeSlug(sunoTitle)}.${state.format}`);
+  const audioBase = cleanBaseFilename(item.filename || `${sanitizeSlug(sunoTitle)}.${state.format === "original" ? "m4a" : state.format}`);
   const nowIso = new Date().toISOString();
+  const provUsed = item.providerUsed || "masteraudio";
 
   const sub = sanitizeSubfolder(state.subfolder);
   const folderName = `${sanitizeSlug(sunoTitle)}_${songId.slice(0, 8)}`;
   const legalBaseDir = sub
-    ? `${sub}/legal_evidence/${folderName}`
-    : `legal_evidence/${folderName}`;
+    ? `${sub}/02_Ho_So_Phap_Ly/${folderName}`
+    : `02_Ho_So_Phap_Ly/${folderName}`;
 
   const summaryProof = {
-    schema: "team-ai-music-factory-5layer-legal-v1.4",
+    schema: "team-ai-music-factory-5layer-legal-v2.0",
     suno_quota_used: 0,
-    download_mode: "zero_quota_external_usesuno",
+    download_mode: `zero_quota_external_${provUsed}`,
     suno_api_logged_in: Boolean(api && api.loggedIn),
     song_id: songId,
     suno_title: sunoTitle,
@@ -647,7 +817,7 @@ async function exportLegalPackForItem(item) {
     archived_at_utc: nowIso,
     sha256_verify_cmd_windows: `certutil -hashfile "${audioBase}" SHA256`,
     note: api && api.loggedIn
-      ? "Đã trích xuất trực tiếp từ Suno Read-Only API (0/60 lượt tải bị trừ)."
+      ? `Đã trích xuất trực tiếp từ Suno Read-Only API (0/60 lượt tải bị trừ). Nguồn tải: ${getProviderMeta(provUsed).label}.`
       : (api && api.error) || "Chưa đăng nhập suno.com trên trình duyệt này — hãy đăng nhập suno.com để lưu đủ JSON ownership & billing.",
   };
 
@@ -709,7 +879,7 @@ async function exportLegalPackForItem(item) {
     savedCount++;
     await saveTextFileViaDownloads(`${legalBaseDir}/06_CONTENT_ID_DISPUTE_READY_EN.txt`, disputeLetter, "text/plain");
     savedCount++;
-    const viewerHtml = buildLegalViewerHtml(summaryProof, disputeLetter, lyricsText, rawClip, rawBilling, []);
+    const viewerHtml = buildLegalViewerHtml(summaryProof, disputeLetter, lyricsText, rawClip, rawBilling);
     await saveTextFileViaDownloads(`${legalBaseDir}/00_HO_SO_PHAP_LY_XEM_NHANH.html`, viewerHtml, "text/html");
     savedCount++;
 
@@ -730,13 +900,13 @@ async function exportLegalPackForItem(item) {
 async function ensureContentScript(tabId) {
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      const pong = await chrome.tabs.sendMessage(tabId, { type: "USESUNO_PING" });
+      const pong = await chrome.tabs.sendMessage(tabId, { type: "DOWNLOADER_PING" });
       if (pong && pong.ok) return true;
     } catch (_) {
       try {
         await chrome.scripting.executeScript({
           target: { tabId },
-          files: ["content_usesuno.js"],
+          files: ["content_downloader.js"],
         });
       } catch (_) {}
       await new Promise((r) => setTimeout(r, 500));
@@ -784,21 +954,25 @@ async function processNext() {
 
     state.currentIndex = nextIdx;
     const item = state.items[nextIdx];
+    const chain = getProviderChain(state.providerMode);
+    const provIdx = Math.min(item.providerIdx || 0, chain.length - 1);
+    const provId = chain[provIdx];
+    const provMeta = getProviderMeta(provId);
+
     item.status = "working";
+    item.providerIdx = provIdx;
+    item.providerUsed = provId;
     item.error = "";
     item.legalStatus = "";
-    addLog(`Đang tải [${nextIdx + 1}/${state.items.length}] (${state.format.toUpperCase()}): ${item.songId}`);
+    addLog(`Đang tải [${nextIdx + 1}/${state.items.length}] (${state.format.toUpperCase()} · ${provMeta.label}): ${item.songId}`);
     await saveState();
 
-    const tabId = await ensureWorkerTab();
-    await new Promise((r) => setTimeout(r, 800));
+    const tabId = await ensureWorkerTab(provId);
+    await new Promise((r) => setTimeout(r, 900));
     const ready = await ensureContentScript(tabId);
     if (!ready) {
-      item.status = "error";
-      item.error = "Không kết nối được script trên tab usesuno.com.";
-      await saveState();
       processingLock = false;
-      setTimeout(() => processNext(), 1000);
+      await handleProviderFailure(item, nextIdx, `Không kết nối được script trên ${provMeta.label}`);
       return;
     }
 
@@ -810,15 +984,21 @@ async function processNext() {
     let res = null;
     try {
       res = await chrome.tabs.sendMessage(tabId, {
-        type: "USESUNO_RUN_SONG",
+        type: "DOWNLOADER_RUN_SONG",
         songUrl: item.url,
+        songId: item.songId,
         format: state.format,
+        provider: provId,
       });
     } catch (err) {
-      res = { ok: false, status: "error", error: `Lỗi giao tiếp tab: ${err.message || err}` };
+      res = { ok: false, status: "error", error: `Lỗi giao tiếp tab ${provMeta.label}: ${err.message || err}` };
     }
 
     if (!state.running) return;
+
+    if (res && res.title && !item.title) {
+      item.title = res.title;
+    }
 
     if (res && res.status === "blocked_captcha") {
       state.waitingForDownload = false;
@@ -826,7 +1006,7 @@ async function processNext() {
       state.pauseReason = "captcha";
       item.status = "paused_captcha";
       item.error = res.error;
-      addLog("TẠM DỪNG: Phát hiện CAPTCHA — mở tab để người dùng tự xác minh.");
+      addLog(`TẠM DỪNG: Phát hiện CAPTCHA trên ${provMeta.label} — mở tab để người dùng tự xác minh.`);
       await saveState();
       chrome.tabs.update(tabId, { active: true }).catch(() => {});
       return;
@@ -834,19 +1014,16 @@ async function processNext() {
 
     if (!res || !res.ok) {
       state.waitingForDownload = false;
-      item.status = "error";
-      item.error = (res && res.error) || "Không thể bấm nút tải trên usesuno.com.";
-      addLog(`Lỗi bài #${nextIdx + 1}: ${item.error}`);
-      await saveState();
+      const reason = (res && res.error) || `Không thể bấm nút tải trên ${provMeta.label}.`;
       processingLock = false;
-      setTimeout(() => processNext(), 1200);
+      await handleProviderFailure(item, nextIdx, reason);
       return;
     }
 
     if (state.waitingForDownload) {
-      addLog(`Đã bấm '${res.clickedText}' — chờ Chrome tải xong...`);
+      addLog(`Đã bấm '${res.clickedText}' trên ${provMeta.label} — chờ Chrome tải xong...`);
       await saveState();
-      await chrome.alarms.create(WATCHDOG_ALARM, { delayInMinutes: 1.0 });
+      await chrome.alarms.create(WATCHDOG_ALARM, { delayInMinutes: provMeta.watchdogMinutes || 1.5 });
     }
   } finally {
     processingLock = false;
@@ -872,6 +1049,12 @@ async function scanActiveSunoTab() {
           seen.add(url);
           found.push({ url, title: String(title || "").replace(/\s+/g, " ").trim().slice(0, 80) });
         };
+
+        // 0. If currently viewing a single song page /song/<uuid> -> capture it immediately!
+        const singleMatch = window.location.pathname.match(/\/song\/([0-9a-f-]{32,36})/i);
+        if (singleMatch) {
+          addSong(singleMatch[1], document.title || "");
+        }
 
         // 1. If on a Suno Workspace (?wid=...) -> query Read-Only Project API directly for exact workspace songs & name!
         let workspaceName = "";
@@ -932,12 +1115,24 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     await hydrateState();
     if (!msg || typeof msg !== "object") return sendResponse({ ok: false });
 
+    if (msg.type === "DOWNLOADER_TITLE") {
+      if (state.running && state.currentIndex >= 0) {
+        const cur = state.items[state.currentIndex];
+        if (cur && (!msg.songId || cur.songId === msg.songId) && msg.title) {
+          cur.title = String(msg.title).trim();
+          await saveState();
+        }
+      }
+      return sendResponse({ ok: true });
+    }
+
     if (msg.type === "GET_STATE") {
       return sendResponse({ ok: true, state });
     }
 
     if (msg.type === "SAVE_PREFS") {
       if (msg.format) state.format = msg.format;
+      if (msg.providerMode) state.providerMode = msg.providerMode;
       if (typeof msg.subfolder === "string") state.subfolder = msg.subfolder;
       if (typeof msg.rawInputText === "string") state.rawInputText = msg.rawInputText;
       if (typeof msg.closeTabWhenDone === "boolean") state.closeTabWhenDone = msg.closeTabWhenDone;
@@ -956,6 +1151,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
       state.rawInputText = msg.rawInputText || state.rawInputText;
       state.format = msg.format || state.format || "wav";
+      state.providerMode = msg.providerMode || state.providerMode || "auto";
       state.subfolder = typeof msg.subfolder === "string" ? msg.subfolder : state.subfolder;
       state.closeTabWhenDone = typeof msg.closeTabWhenDone === "boolean" ? msg.closeTabWhenDone : true;
       state.includeLegalPack = typeof msg.includeLegalPack === "boolean" ? msg.includeLegalPack : true;
@@ -969,8 +1165,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       state.waitingForDownload = false;
       state.activeDownloadId = null;
       state.currentIndex = -1;
+      const chainLabel = getProviderChain(state.providerMode)
+        .map((id) => getProviderMeta(id).label)
+        .join(" → ");
       addLog(
-        `Bắt đầu hàng đợi ${items.length} bài [${state.format.toUpperCase()}]${state.includeLegalPack ? " + Pháp Lý 5 Lớp" : ""} (0/60 lượt Suno).`
+        `Bắt đầu hàng đợi ${items.length} bài [${state.format.toUpperCase()} | ${chainLabel}]${state.includeLegalPack ? " + Pháp Lý 5 Lớp" : ""} (0/60 lượt Suno).`
       );
       await saveState();
       processNext();

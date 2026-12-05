@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Suno 0-Quota Downloader (Team 17)",
   "short_name": "Suno 0-Quota",
-  "version": "1.5.1",
-  "description": "Tải nhạc Suno 0/60 lượt (WAV/Original/MP3) gom theo thư mục dự án + Bộ Pháp Lý 5 Lớp kèm HTML xem nhanh (Chrome Side Panel ổn định 100%).",
+  "version": "2.1.0",
+  "description": "Tải nhạc Suno 0/60 lượt (WAV 24-bit/M4A/MP3 320) qua MasterAudio.pro + tự dự phòng nguồn ngoài + Bộ Pháp Lý 5 Lớp (không chạm quota Suno).",
   "permissions": [
     "tabs",
     "storage",
@@ -14,7 +14,9 @@
     "sidePanel"
   ],
   "host_permissions": [
-    "https://usesuno.com/*",
+    "https://masteraudio.pro/*",
+    "https://sunodownload.io/*",
+    "https://suno-down.com/*",
     "https://suno.com/*",
     "https://studio-api.prod.suno.com/*"
   ],
@@ -40,11 +42,12 @@
   "content_scripts": [
     {
       "matches": [
-        "https://usesuno.com/tools/downloader*",
-        "https://usesuno.com/*/tools/downloader*"
+        "https://masteraudio.pro/tools/suno-downloader*",
+        "https://sunodownload.io/*",
+        "https://suno-down.com/*"
       ],
       "js": [
-        "content_usesuno.js"
+        "content_downloader.js"
       ],
       "run_at": "document_idle"
     }

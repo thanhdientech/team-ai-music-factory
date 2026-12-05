@@ -1,9 +1,10 @@
-/* popup.js — UI controller for Suno 0-Quota Downloader + 5-Layer Legal Pack (v1.4.0) */
+/* popup.js — UI controller for Suno 0-Quota Downloader + External Fallback + 5-Layer Legal Pack (v2.0.0) */
 
 const $ = (id) => document.getElementById(id);
 
 const linksInput = $("linksInput");
 const urlCountEl = $("urlCount");
+const providerSelect = $("providerSelect");
 const subfolderInput = $("subfolderInput");
 const folderPreview = $("folderPreview");
 const chkCloseTab = $("chkCloseTab");
@@ -30,6 +31,12 @@ const progressSummary = $("progressSummary");
 const progressPercent = $("progressPercent");
 const progressFill = $("progressFill");
 const queueList = $("queueList");
+
+const PROVIDER_LABELS = {
+  masteraudio: "MasterAudio.pro",
+  sunodownload: "SunoDownload.io",
+  sunodown: "Suno-Down.com",
+};
 
 let selectedFormat = "wav";
 let toastTimer = null;
@@ -79,8 +86,8 @@ function updateFolderPreview() {
   if (!folderPreview) return;
   const rel = normalizeFolderPreview(subfolderInput.value);
   folderPreview.textContent = rel
-    ? `Lưu tại: Downloads\\${rel}\\ (+ legal_evidence\\)`
-    : "Lưu tại: Downloads\\ (+ legal_evidence\\)";
+    ? `Downloads\\${rel}\\ (01_Nhac_Audio\\ + 02_Ho_So_Phap_Ly\\)`
+    : "Downloads\\ (01_Nhac_Audio\\ + 02_Ho_So_Phap_Ly\\)";
 }
 
 function updateStartButtonLabel() {
@@ -97,10 +104,10 @@ function setFormatUI(fmt) {
 function formatStatusLabel(st) {
   switch (st) {
     case "pending": return "Chờ";
-    case "working": return "Đang chạy...";
+    case "working": return "Đang tải...";
     case "done": return "Xong";
     case "paused_captcha": return "CAPTCHA";
-    case "error": return "Lỗi";
+    case "error": return "Dừng/Lỗi";
     default: return st;
   }
 }
@@ -112,6 +119,9 @@ function renderState(st) {
   }
   if (document.activeElement !== subfolderInput && typeof st.subfolder === "string") {
     subfolderInput.value = st.subfolder;
+  }
+  if (providerSelect && document.activeElement !== providerSelect && st.providerMode) {
+    providerSelect.value = st.providerMode;
   }
   chkCloseTab.checked = st.closeTabWhenDone !== false;
   chkLegalPack.checked = st.includeLegalPack !== false;
@@ -167,17 +177,20 @@ function renderState(st) {
 
     const title = document.createElement("div");
     title.className = "queue-title";
-    const baseName = it.filename ? it.filename.split(/[\\/]/).pop() : it.songId;
+    const baseName = it.filename
+      ? it.filename.split(/[\\/]/).pop()
+      : (it.title || it.songId);
     title.textContent = `${i + 1}. ${baseName}`;
 
     const sub = document.createElement("div");
     sub.className = "queue-sub";
+    const provTag = it.providerUsed ? ` · ${PROVIDER_LABELS[it.providerUsed] || it.providerUsed}` : "";
     if (it.error) {
       sub.textContent = it.error;
     } else if (it.sizeBytes > 0) {
-      sub.textContent = `${(it.sizeBytes / 1048576).toFixed(2)} MB · 0 lượt Suno`;
+      sub.textContent = `${(it.sizeBytes / 1048576).toFixed(2)} MB${provTag} · 0 lượt Suno`;
     } else {
-      sub.textContent = it.url;
+      sub.textContent = `${it.url}${provTag}`;
     }
 
     main.appendChild(title);
@@ -207,6 +220,7 @@ function savePrefs() {
     {
       type: "SAVE_PREFS",
       format: selectedFormat,
+      providerMode: providerSelect ? providerSelect.value : "auto",
       subfolder: subfolderInput.value,
       rawInputText: linksInput.value,
       closeTabWhenDone: chkCloseTab.checked,
@@ -222,6 +236,10 @@ for (const b of fmtBtns) {
     setFormatUI(b.dataset.fmt);
     savePrefs();
   });
+}
+
+if (providerSelect) {
+  providerSelect.addEventListener("change", savePrefs);
 }
 
 linksInput.addEventListener("input", () => {
@@ -300,6 +318,7 @@ btnStart.addEventListener("click", () => {
       type: "START_QUEUE",
       rawInputText: raw,
       format: selectedFormat,
+      providerMode: providerSelect ? providerSelect.value : "auto",
       subfolder: subfolderInput.value,
       closeTabWhenDone: chkCloseTab.checked,
       includeLegalPack: chkLegalPack.checked,
@@ -360,7 +379,6 @@ chrome.runtime.onMessage.addListener((msg) => {
   }
 });
 
-// Instant hydrate directly from chrome.storage.local (0ms wait even if Service Worker was asleep)
 chrome.storage.local.get("suno0q_state", (data) => {
   if (data && data.suno0q_state) renderState(data.suno0q_state);
   else updateFolderPreview();
