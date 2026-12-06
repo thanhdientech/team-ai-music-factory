@@ -19,6 +19,7 @@ group: "Sản Xuất Nhạc AI & Video"
 
 | Chặng / Nghiệp vụ | Tệp tham chiếu (`references/`) | Nội dung cốt lõi |
 | :--- | :--- | :--- |
+| **0. Cẩm Nang Toàn Tập V2 (1 file đầy đủ)** | [`references/00-cam-nang-tong-hop-suno-ai-ultra-thuc-chien.md`](./references/00-cam-nang-tong-hop-suno-ai-ultra-thuc-chien.md) | Bản Markdown trọn bộ tương ứng PDF V2: 6 trường hợp sản xuất, Checklist 3 nhóm bằng chứng pháp lý (3.4) & Điều 225 BLHS (3.5). |
 | **1. Công cụ, Repo & Setup** | [`references/01-cong-cu-tai-khoan-repo-va-setup-reaper-uvr5.md`](./references/01-cong-cu-tai-khoan-repo-va-setup-reaper-uvr5.md) | Link tải & GitHub UVR5 v5.6.0 (cài ổ C), REAPER WASAPI 512, 4 VST miễn phí, gói Suno Pro/Premier, cấu trúc thư mục & kiếm credit. |
 | **2. Prompt 5 Tầng, Thiền, Bossa & Persona** | [`references/02-cong-thuc-prompt-5-tang-thien-bossanova-va-persona.md`](./references/02-cong-thuc-prompt-5-tang-thien-bossanova-va-persona.md) | Gemini 5 trường, Công thức 5 tầng không lời, 8 prompt 5 trường phái Thiền, 5 prompt Bossa Nova, 3 bước Persona, Song Editor & ULTRA TH03 Cover. |
 | **3. Bản Quyền Âm Nhạc VN & Cover Hợp Pháp** | [`references/03-ban-quyen-am-nhac-vn-va-cover-phoi-lai-hop-phap.md`](./references/03-ban-quyen-am-nhac-vn-va-cover-phoi-lai-hop-phap.md) | Mô hình 3 tầng (SHTT 2022 + NĐ 134/2026), Hợp đồng Suno vs Pháp luật, 4 lỗi Suno chặn upload, 5 bước Cover sạch, cấm Content ID thuần AI. |
