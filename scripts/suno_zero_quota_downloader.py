@@ -264,56 +264,110 @@ def download_one_song_via_provider(
 
     target_btn = prov["format_buttons"][fmt]
     ready = False
+    is_sunodl_dialog = (provider_id == "sunodownload")
     deadline = time.time() + 26.0
     while time.time() < deadline:
         time.sleep(1.5)
-        dom = bridge_post("/action", {
+        if is_sunodl_dialog:
+            dlg_dom = bridge_post("/action", {
+                "action": "read_dom",
+                "selector": "[role='dialog']",
+                "profile": profile,
+                "agent_id": agent_id,
+                "tabId": tab_id,
+                "mode": "silent",
+            })
+            dlg_txt = str(dlg_dom.get("text") or "").lower()
+            if any(k in dlg_txt for k in ("verify you are human", "captcha", "turnstile")):
+                return {
+                    "url": song_url,
+                    "song_id": song_id,
+                    "provider": provider_id,
+                    "status": "blocked_captcha",
+                    "error": f"Phát hiện CAPTCHA trên {prov['label']} — vui lòng tự xác minh trên trình duyệt!",
+                }
+            if "download file" in dlg_txt and ("parsed successfully" in dlg_txt or "filename" in dlg_txt):
+                ready = True
+                break
+        else:
+            dom = bridge_post("/action", {
+                "action": "read_dom",
+                "profile": profile,
+                "agent_id": agent_id,
+                "tabId": tab_id,
+                "mode": "silent",
+            })
+            btns = [str(b).strip() for b in (dom.get("buttons") or [])]
+            joined = " | ".join(btns).lower()
+            if any(k in joined for k in ("verify you are human", "captcha", "turnstile")):
+                return {
+                    "url": song_url,
+                    "song_id": song_id,
+                    "provider": provider_id,
+                    "status": "blocked_captcha",
+                    "error": f"Phát hiện CAPTCHA trên {prov['label']} — vui lòng tự xác minh trên trình duyệt!",
+                }
+            if any(target_btn.lower() in b.lower() and "bulk" not in b.lower() for b in btns):
+                ready = True
+                break
+
+    if not ready:
+        return {"url": song_url, "song_id": song_id, "provider": provider_id, "status": "error", "error": f"Không thấy nút/modal tải '{target_btn}' trên {prov['label']} sau 26s."}
+
+    # Read clean song title before clicking download
+    detected_title = ""
+    if not is_sunodl_dialog:
+        head_dom = bridge_post("/action", {
             "action": "read_dom",
+            "selector": "h2,h3",
             "profile": profile,
             "agent_id": agent_id,
             "tabId": tab_id,
             "mode": "silent",
         })
-        btns = [str(b).strip() for b in (dom.get("buttons") or [])]
-        joined = " | ".join(btns).lower()
-        if any(k in joined for k in ("verify you are human", "captcha", "turnstile")):
-            return {
-                "url": song_url,
-                "song_id": song_id,
-                "provider": provider_id,
-                "status": "blocked_captcha",
-                "error": f"Phát hiện CAPTCHA trên {prov['label']} — vui lòng tự xác minh trên trình duyệt!",
-            }
-        if any(target_btn.lower() in b.lower() and "bulk" not in b.lower() for b in btns):
-            ready = True
-            break
-
-    if not ready:
-        return {"url": song_url, "song_id": song_id, "provider": provider_id, "status": "error", "error": f"Không thấy nút '{target_btn}' trên {prov['label']} sau 26s."}
-
-    # Read clean song title from page heading before clicking download
-    detected_title = ""
-    head_dom = bridge_post("/action", {
-        "action": "read_dom",
-        "selector": "h2,h3",
-        "profile": profile,
-        "agent_id": agent_id,
-        "tabId": tab_id,
-        "mode": "silent",
-    })
-    cand = str(head_dom.get("text") or "").strip()
-    if cand and not any(bad in cand.lower() for bad in UI_HEADING_BLACKLIST):
-        detected_title = cand
+        cand = str(head_dom.get("text") or "").strip()
+        if cand and not any(bad in cand.lower() for bad in UI_HEADING_BLACKLIST):
+            detected_title = cand
 
     since_ts = time.time()
-    clk_fmt = bridge_post("/action", {
-        "action": "click",
-        "text": target_btn,
-        "profile": profile,
-        "agent_id": agent_id,
-        "tabId": tab_id,
-        "mode": "silent",
-    })
+    if is_sunodl_dialog:
+        if fmt == "wav":
+            bridge_post("/action", {
+                "action": "type",
+                "selector": "[role='dialog'] select#format",
+                "value": "wav",
+                "profile": profile,
+                "agent_id": agent_id,
+                "tabId": tab_id,
+                "mode": "silent",
+            })
+            time.sleep(0.5)
+        clk_fmt = bridge_post("/action", {
+            "action": "click",
+            "selector": "[role='dialog'] button.bg-gradient-to-r",
+            "profile": profile,
+            "agent_id": agent_id,
+            "tabId": tab_id,
+            "mode": "silent",
+        })
+        if clk_fmt.get("status") != "ok":
+            clk_fmt = bridge_post("/action", {
+                "action": "click",
+                "selector": "[role='dialog'] form button:last-of-type",
+                "profile": profile,
+                "agent_id": agent_id,
+                "tabId": tab_id,
+                "mode": "silent",
+            })
+    else:
+        clk_fmt = bridge_post("/action", {
+            "action": "click",
+            "text": target_btn,
+            "profile": profile,
+            "agent_id": agent_id,
+            "tabId": tab_id,
+            "mode": "silent",
+        })
     if clk_fmt.get("status") != "ok":
         return {"url": song_url, "song_id": song_id, "provider": provider_id, "status": "error", "error": f"Click '{target_btn}' failed: {clk_fmt.get('error')}"}
 

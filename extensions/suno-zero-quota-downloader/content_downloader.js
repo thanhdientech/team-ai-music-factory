@@ -31,6 +31,9 @@
     "free unlimited",
     "suno ai",
     "download suno",
+    "download file",
+    "what do you need",
+    "we use cookies",
   ];
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -316,8 +319,186 @@
     };
   }
 
+  function setSelectValueNative(sel, value) {
+    const desc = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value");
+    sel.focus();
+    if (desc && desc.set) {
+      desc.set.call(sel, value);
+    } else {
+      sel.value = value;
+    }
+    sel.dispatchEvent(new Event("input", { bubbles: true }));
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
   /* =========================================================================
-   * PROVIDER 2 & 3: https://sunodownload.io/ & https://suno-down.com/ (Fallback)
+   * PROVIDER 2: https://sunodownload.io/ (Dedicated Download File Modal v2026)
+   * Verified live UI:
+   *   1) Hero input[type="url"] + hero button "Download"
+   *   2) Opens [role="dialog"] ("Download File") containing:
+   *      - select#format (values: "mp3", "wav", "mp4")
+   *      - input#filename (populated with exact clean song title!)
+   *      - button "Download" (gradient purple confirm button inside dialog)
+   * ========================================================================= */
+  async function runSunoDownloadIoFlow(songUrl, songId, format) {
+    const input = await waitFor(() => findUrlInput(true), 12000, 300);
+    if (!input) {
+      return {
+        ok: false,
+        status: "error",
+        provider: "sunodownload",
+        error: "Không tìm thấy ô nhập link (input[type='url']) trên sunodownload.io.",
+      };
+    }
+
+    setInputValueNative(input, songUrl);
+    await sleep(450);
+
+    // Click hero "Download" button (strictly outside any [role="dialog"])
+    const heroBtn = await waitFor(
+      () =>
+        findClickable((t, el) => {
+          if (el.tagName !== "BUTTON" && el.getAttribute("role") !== "button") return false;
+          if (el.closest('[role="dialog"]')) return false;
+          if (t.includes("downloader") || t.includes("paste") || t.includes("more")) return false;
+          return t === "download" || t === "下载" || t.startsWith("download ");
+        }),
+      8000,
+      300
+    );
+
+    if (heroBtn) {
+      heroBtn.el.click();
+    } else {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", bubbles: true }));
+    }
+
+    // Wait up to 26s for [role="dialog"] ("Download File") with #format or modal Download button
+    const findDownloadDialog = () => {
+      const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(isVisible);
+      for (const dlg of dialogs) {
+        const txt = norm(dlg.innerText || "");
+        if (txt.includes("download file") || dlg.querySelector("select#format") || dlg.querySelector("input#filename")) {
+          return dlg;
+        }
+      }
+      return null;
+    };
+
+    const findDialogDownloadBtn = (dlg) => {
+      const btns = Array.from(dlg.querySelectorAll('button, [role="button"]')).filter((el) => isVisible(el) && isEnabled(el));
+      for (const b of btns) {
+        const t = norm(b.innerText || b.textContent || "");
+        if (t.includes("cancel") || t.includes("close") || t.includes("create music") || t.includes("downloader")) {
+          continue;
+        }
+        if (t === "download" || t === "下载" || t.endsWith("download")) {
+          return { el: b, text: t };
+        }
+      }
+      return null;
+    };
+
+    let dialog = null;
+    let modalDlBtn = null;
+    const deadline = Date.now() + 26000;
+    while (Date.now() < deadline) {
+      await sleep(500);
+      if (detectCaptcha()) {
+        return {
+          ok: false,
+          status: "blocked_captcha",
+          provider: "sunodownload",
+          error: "Phát hiện CAPTCHA trên sunodownload.io — hãy tự xác minh trên tab rồi bấm Tiếp tục.",
+        };
+      }
+      dialog = findDownloadDialog();
+      if (dialog) {
+        modalDlBtn = findDialogDownloadBtn(dialog);
+        if (modalDlBtn) break;
+      }
+      // Detect early hero error alert
+      const errAlert = document.querySelector('[class*="border-red"]');
+      if (errAlert && isVisible(errAlert)) {
+        const msg = String(errAlert.innerText || "").trim();
+        if (msg) {
+          return {
+            ok: false,
+            status: "error",
+            provider: "sunodownload",
+            error: `sunodownload.io báo lỗi: ${msg.slice(0, 140)}`,
+          };
+        }
+      }
+    }
+
+    if (!dialog || !modalDlBtn) {
+      return {
+        ok: false,
+        status: "error",
+        provider: "sunodownload",
+        error: "Không thấy hộp thoại 'Download File' hoặc nút Download trong modal trên sunodownload.io sau 26s.",
+      };
+    }
+
+    // Step 4: Choose exact format in native <select id="format"> ("wav" or "mp3")
+    const desiredVal = format === "wav" ? "wav" : "mp3";
+    const fmtSelect = dialog.querySelector("select#format") || dialog.querySelector("select");
+    if (fmtSelect) {
+      const hasDesired = Array.from(fmtSelect.options || []).some((o) => norm(o.value) === desiredVal);
+      if (hasDesired && norm(fmtSelect.value) !== desiredVal) {
+        setSelectValueNative(fmtSelect, desiredVal);
+        await sleep(450);
+      }
+    }
+
+    // Step 5: Read exact clean song title from <input id="filename"> inside the modal
+    let cleanTitle = "";
+    const fnInput = dialog.querySelector("input#filename") || dialog.querySelector('input[type="text"]');
+    if (fnInput && fnInput.value) {
+      const rawName = String(fnInput.value).trim().replace(/\.(mp3|wav|m4a|mp4)$/i, "").trim();
+      if (rawName && !/^suno-(?:song|hook)-[0-9a-f]{8}$/i.test(rawName)) {
+        cleanTitle = rawName;
+      }
+    }
+    if (!cleanTitle) {
+      cleanTitle = extractSongTitle();
+    }
+    notifyTitleDetected(songId, cleanTitle, "sunodownload");
+    await sleep(250);
+
+    // Re-locate modal Download button in case React re-rendered after format switch
+    modalDlBtn = findDialogDownloadBtn(dialog) || modalDlBtn;
+    modalDlBtn.el.click();
+
+    // Wait briefly to catch immediate error/rate-limit inside dialog (e.g. network error)
+    await sleep(1400);
+    const dlgErr = dialog.isConnected ? dialog.querySelector('[class*="border-red"]') : null;
+    if (dlgErr && isVisible(dlgErr)) {
+      const msg = String(dlgErr.innerText || "").trim();
+      if (msg) {
+        return {
+          ok: false,
+          status: "error",
+          provider: "sunodownload",
+          error: `sunodownload.io lỗi khi tải: ${msg.slice(0, 140)}`,
+        };
+      }
+    }
+
+    return {
+      ok: true,
+      status: "download_triggered",
+      provider: "sunodownload",
+      format: desiredVal,
+      title: cleanTitle,
+      clickedText: `Download (${desiredVal.toUpperCase()} modal)`,
+    };
+  }
+
+  /* =========================================================================
+   * PROVIDER 3: https://suno-down.com/ (Fallback)
    * ========================================================================= */
   async function runGenericExternalFlow(provider, songUrl, songId, format) {
     const preferUrl = provider === "sunodownload";
@@ -455,7 +636,10 @@
     if (provider === "masteraudio") {
       return runMasterAudioFlow(songUrl, songId, format);
     }
-    if (provider === "sunodownload" || provider === "sunodown") {
+    if (provider === "sunodownload") {
+      return runSunoDownloadIoFlow(songUrl, songId, format);
+    }
+    if (provider === "sunodown") {
       return runGenericExternalFlow(provider, songUrl, songId, format);
     }
     return {

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Suno 0-Quota Downloader (Team 17)",
   "short_name": "Suno 0-Quota",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Tải nhạc Suno 0/60 lượt (WAV 24-bit/M4A/MP3 320) qua MasterAudio.pro + tự dự phòng nguồn ngoài + Bộ Pháp Lý 5 Lớp (không chạm quota Suno).",
   "permissions": [
     "tabs",
